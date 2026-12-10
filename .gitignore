@@ -11,3 +11,6 @@ target/
 site/_site/
 __pycache__/
 *.pyc
+
+# scalino build output (tools/cosmo-build.sh)
+.scalino-build/

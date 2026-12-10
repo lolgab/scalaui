@@ -64,6 +64,31 @@ Because `java.util.zip` depends on zlib (which the cross sysroot lacks) the tool
 
 Native Windows and Linux binaries are normally built on their own OS (see the CI matrix in `.github/workflows/ci.yml`).
 
+## One binary for every OS (Cosmopolitan libc)
+
+[scalino](https://github.com/lolgab/scalino) (0.0.39 or later) links Scala Native programs against [Cosmopolitan libc](https://github.com/jart/cosmopolitan) with `--native-target-triple cosmo`: one file, an [Actually Portable Executable](https://justine.lol/ape.html), that runs on Linux, macOS and Windows, on x86_64 and ARM64. scalaui apps can be built that way:
+
+```bash
+tools/cosmo-build.sh scalaui-demo.com --native-mode release-fast   # the examples, from this checkout
+sh ./scalaui-demo.com                                            # Linux, macOS
+.\scalaui-demo.com                                              # Windows (the name must end in .com or .exe)
+```
+
+An app that depends on scalaui needs nothing special: `scalino package App.scala -o app.com --native-target-triple cosmo` with `//> using dep com.github.lolgab::scalaui-ui::<version>` and `//> using nativeEmbedResources true`. The C shims in the scalaui jars are compiled for Cosmopolitan like any others.
+
+A native build picks its OS backend at link time, so a macOS binary contains no Win32 code. A Cosmopolitan build contains all of them and picks at run time (`scalaui.window.Os.byOs`):
+
+| Runs on | Window | GPU | How the OS is reached |
+|---|---|---|---|
+| Linux, BSDs | X11 or Wayland | Vulkan, else software | Wire protocols over sockets, as in native builds. Vulkan is loaded with `cosmo_dlopen`, which compiles a small helper with the system `cc` on first use: without a C compiler the app draws in software. |
+| macOS, Apple silicon | Cocoa | Metal | libobjc and the frameworks through `cosmo_dlopen`. The Objective-C runtime functions are stubs in `scalaui_cosmo.c` that jump to libobjc. The methods AppKit calls go through trampolines that restore Cosmopolitan's thread pointer (register x28). |
+| macOS, Intel | Cocoa, in a helper process | software | Cosmopolitan cannot load AppKit into the process on Intel Macs: the program runs as a static executable (no dyld), and Cosmopolitan keeps its thread pointer in the `%gs` base, where libSystem keeps its own. A small native program owns the window instead (`MacHelperWindow`, `tools/mac_helper/scalaui_mac_helper.m`): it is shipped as the resource `/scalaui/mac-helper-x86_64`, extracted to `$TMPDIR` and started with pipes; the app sends it the changed pixels and gets input, window events, the clipboard and the file dialogs back. `SCALAUI_X11=1` uses XQuartz instead. |
+| Windows (x86_64, and ARM64 through emulation) | Win32 | software | The Win32 functions are imports of the executable (`scalaui_cosmo_win.S`) called through Cosmopolitan's System V to Microsoft x64 thunks, and a C thunk wraps the window procedure. |
+
+The helper is a prebuilt x86_64 binary in the repository, like the SPIR-V shaders: after changing `scalaui_mac_helper.m`, run `tools/mac_helper/build.sh` (any Mac with Xcode's command line tools). For debugging it, `SCALAUI_HELPER_DUMP=<file.png>` writes each frame it receives and `SCALAUI_HELPER_SELFTEST=1` feeds its window a click, a key press, a composition and typed text; `SCALAUI_DEBUG=1` logs the messages on the app's side.
+
+Not in Cosmopolitan builds: Direct3D and Vulkan on Windows (their COM tables and function pointers use Microsoft's calling convention), UI Automation (Windows calls the provider on threads Cosmopolitan did not create), and the libmpv OpenGL path on macOS. The CI job `cosmo-run` builds one executable and runs `demo smoke` with it on Linux x64 and arm64, macOS and Windows.
+
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on macOS, Ubuntu x64, Ubuntu arm64 and Windows. Each job installs JDK 21, sbt and the system pieces (Linux: clang, Xvfb, lavapipe, D-Bus and AT-SPI; Windows: LLVM), then runs `tools/ci-test.sh`, which executes `sbt --server "<module>/testOnly *"` for each module in turn. Tests that only apply to another OS skip themselves. On Linux the whole run is wrapped in `xvfb-run` and a private D-Bus session with `SCALAUI_X11_TESTS=1`, so the X11, XDND, clipboard and AT-SPI tests execute; `SCALAUI_REQUIRE_VULKAN=1` turns a missing lavapipe into a failure. On Windows the Win32, Vulkan/D3D11/D3D12 (WARP) and UIA tests run on the real desktop session with `SCALAUI_REQUIRE_D3D12=1`. On failure `target/test-failures.log` is printed and uploaded. Every job also links `examples` in release mode (`SCALAUI_RELEASE=1`) and uploads the binary as an artifact, and a separate job runs `python3 site/build.py`.

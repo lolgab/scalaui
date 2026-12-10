@@ -2,6 +2,7 @@ package scalaui.gpu
 
 import scalaui.color.Color
 import scalaui.geom.Rect
+import scalaui.window.Os
 
 /** A GPU texture holding premultiplied RGBA8 pixels. */
 trait Texture:
@@ -60,7 +61,6 @@ object GpuBackend:
     b
 
   private def choose(window: scalaui.window.Window): GpuBackend =
-    import scala.scalanative.meta.LinktimeInfo
     val forced = sys.env.get("SCALAUI_BACKEND").map(_.toLowerCase).filter(_.nonEmpty)
       .orElse(if sys.env.get("SCALAUI_SOFTWARE").exists(v => v.nonEmpty && v != "0") then Some("software") else None)
     def vulkan: Option[GpuBackend] = VulkanBackend.create(Some(window))
@@ -69,8 +69,12 @@ object GpuBackend:
       case Some("vulkan") => vulkan.getOrElse(new SoftwareBackend(window))
       case Some("d3d12") => D3D12Backend.create(window).getOrElse(new SoftwareBackend(window))
       case Some("d3d11") => D3D11Backend.create(window).getOrElse(new SoftwareBackend(window))
-      case Some("metal") => if LinktimeInfo.isMac then new MetalBackend(window) else new SoftwareBackend(window)
+      case Some("metal") => Os.byOs(new MetalBackend(window), new SoftwareBackend(window), new SoftwareBackend(window))
       case _ =>
-        if LinktimeInfo.isMac then new MetalBackend(window)
-        else if LinktimeInfo.isWindows then vulkan.orElse(D3D12Backend.create(window)).orElse(D3D11Backend.create(window)).getOrElse(new SoftwareBackend(window))
-        else vulkan.getOrElse(new SoftwareBackend(window))
+        Os.byOs(
+          new MetalBackend(window),
+          // a Cosmopolitan build on Windows draws in software: Direct3D and Vulkan are called through COM tables and
+          // function pointers in Microsoft's calling convention, which only native Windows builds speak
+          if Os.isCosmo then new SoftwareBackend(window)
+          else vulkan.orElse(D3D12Backend.create(window)).orElse(D3D11Backend.create(window)).getOrElse(new SoftwareBackend(window)),
+          vulkan.getOrElse(new SoftwareBackend(window)))

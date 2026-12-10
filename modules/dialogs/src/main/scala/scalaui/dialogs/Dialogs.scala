@@ -1,12 +1,12 @@
 package scalaui.dialogs
 
-import scalaui.window.{C, ObjC, Id}
-import scala.scalanative.meta.LinktimeInfo
+import scalaui.window.{C, ObjC, Id, Os, PlatformDialogs}
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
 import ObjC.*
 
-@link("user32") @link("comdlg32") @link("shell32") @extern private object Win:
+// native Windows links get the libraries from Os.byOs; Cosmopolitan builds import these (scalaui_cosmo_win.S)
+@extern private object Win:
   def MessageBoxW(owner: Ptr[Byte], text: Ptr[CShort], caption: Ptr[CShort], flags: CUnsignedInt): CInt = extern
   def GetOpenFileNameW(ofn: Ptr[Byte]): CInt = extern
   def GetSaveFileNameW(ofn: Ptr[Byte]): CInt = extern
@@ -17,49 +17,56 @@ import ObjC.*
 object Dialogs:
   /** Shows a file-open panel; returns the chosen path. `extensions` like `Seq("png", "jpg")` filters (empty = any). */
   def openFile(title: String = "Open", extensions: Seq[String] = Nil): Option[String] =
-    if LinktimeInfo.isWindows then winFile(title, extensions, save = false, "")
-    else if !LinktimeInfo.isMac then None
-    else panel("NSOpenPanel", title, extensions) { p =>
-      bool(p, "setCanChooseFiles:", true); bool(p, "setCanChooseDirectories:", false)
-    }
+    Os.byOs(
+      panel("NSOpenPanel", title, extensions) { p =>
+        bool(p, "setCanChooseFiles:", true); bool(p, "setCanChooseDirectories:", false)
+      },
+      winFile(title, extensions, save = false, ""),
+      PlatformDialogs.backend.flatMap(_.openFile(title, extensions)))
 
   def openDirectory(title: String = "Choose folder"): Option[String] =
-    if LinktimeInfo.isWindows then winFolder(title)
-    else if !LinktimeInfo.isMac then None
-    else panel("NSOpenPanel", title, Nil) { p =>
-      bool(p, "setCanChooseFiles:", false); bool(p, "setCanChooseDirectories:", true)
-    }
+    Os.byOs(
+      panel("NSOpenPanel", title, Nil) { p =>
+        bool(p, "setCanChooseFiles:", false); bool(p, "setCanChooseDirectories:", true)
+      },
+      winFolder(title),
+      PlatformDialogs.backend.flatMap(_.openDirectory(title)))
 
   def saveFile(title: String = "Save", suggestedName: String = ""): Option[String] =
-    if LinktimeInfo.isWindows then winFile(title, Nil, save = true, suggestedName)
-    else if !LinktimeInfo.isMac then None
-    else panel("NSSavePanel", title, Nil) { p =>
-      if suggestedName.nonEmpty then send(p, "setNameFieldStringValue:", nsString(suggestedName))
-    }
+    Os.byOs(
+      panel("NSSavePanel", title, Nil) { p =>
+        if suggestedName.nonEmpty then send(p, "setNameFieldStringValue:", nsString(suggestedName))
+      },
+      winFile(title, Nil, save = true, suggestedName),
+      PlatformDialogs.backend.flatMap(_.saveFile(title, suggestedName)))
 
   /** Shows an alert with `message` and an OK button. */
   def message(title: String, message: String): Unit =
-    if LinktimeInfo.isWindows then Zone { Win.MessageBoxW(null, wide(message), wide(title), 0x40.toUInt) }
-    else if LinktimeInfo.isMac then
-      val pool = pool0()
-      val a = send(send(cls("NSAlert"), "alloc"), "init")
-      send(a, "setMessageText:", nsString(title)); send(a, "setInformativeText:", nsString(message))
-      send(a, "addButtonWithTitle:", nsString("OK"))
-      send(a, "runModal")
-      send(pool, "drain")
+    Os.byOs(macMessage(title, message), Zone { Win.MessageBoxW(null, wide(message), wide(title), 0x40.toUInt); () },
+      PlatformDialogs.backend.foreach(_.message(title, message)))
+
+  private def macMessage(title: String, message: String): Unit =
+    val pool = pool0()
+    val a = send(send(cls("NSAlert"), "alloc"), "init")
+    send(a, "setMessageText:", nsString(title)); send(a, "setInformativeText:", nsString(message))
+    send(a, "addButtonWithTitle:", nsString("OK"))
+    send(a, "runModal")
+    send(pool, "drain")
 
   /** Shows a Yes/No question; true for Yes. */
   def confirm(title: String, message: String): Boolean =
-    if LinktimeInfo.isWindows then Zone { Win.MessageBoxW(null, wide(message), wide(title), 0x24.toUInt) == 6 } // MB_YESNO | MB_ICONQUESTION -> IDYES
-    else if LinktimeInfo.isMac then
-      val pool = pool0()
-      val a = send(send(cls("NSAlert"), "alloc"), "init")
-      send(a, "setMessageText:", nsString(title)); send(a, "setInformativeText:", nsString(message))
-      send(a, "addButtonWithTitle:", nsString("Yes")); send(a, "addButtonWithTitle:", nsString("No"))
-      val r = long(a, "runModal")
-      send(pool, "drain")
-      r == 1000 // NSAlertFirstButtonReturn
-    else false
+    // MB_YESNO | MB_ICONQUESTION -> IDYES
+    Os.byOs(macConfirm(title, message), Zone { Win.MessageBoxW(null, wide(message), wide(title), 0x24.toUInt) == 6 },
+      PlatformDialogs.backend.exists(_.confirm(title, message)))
+
+  private def macConfirm(title: String, message: String): Boolean =
+    val pool = pool0()
+    val a = send(send(cls("NSAlert"), "alloc"), "init")
+    send(a, "setMessageText:", nsString(title)); send(a, "setInformativeText:", nsString(message))
+    send(a, "addButtonWithTitle:", nsString("Yes")); send(a, "addButtonWithTitle:", nsString("No"))
+    val r = long(a, "runModal")
+    send(pool, "drain")
+    r == 1000 // NSAlertFirstButtonReturn
 
   private def pool0(): Id = send(send(cls("NSAutoreleasePool"), "alloc"), "init")
 

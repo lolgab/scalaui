@@ -12,13 +12,12 @@ import scala.scalanative.unsafe.*
 object Platform:
   /** Opens `url` (or a file path) with the default application. Returns whether the launcher started. */
   def openUrl(url: String): Boolean =
-    import scala.scalanative.meta.LinktimeInfo
     // the argument is single-quoted for POSIX shells and double-quoted for cmd, with embedded quotes neutralised
     val cmd =
-      if LinktimeInfo.isWindows then "cmd /c start \"\" \"" + url.replace("\"", "") + "\""
+      if Os.runsOnWindows then "cmd /c start \"\" \"" + url.replace("\"", "") + "\""
       else
         val quoted = "'" + url.replace("'", "'\\''") + "'"
-        (if LinktimeInfo.isMac then "open " else "xdg-open ") + quoted + " >/dev/null 2>&1 &"
+        (if Os.runsOnMac then "open " else "xdg-open ") + quoted + " >/dev/null 2>&1 &"
     Zone { Libc.system(toCString(cmd)) == 0 }
 
   private def posixQuote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
@@ -36,13 +35,13 @@ object Platform:
 
   /** Prints a document file. Returns whether the print command was accepted (not whether paper came out). */
   def print(file: String, printer: Option[String] = None, copies: Int = 1): Boolean =
-    import scala.scalanative.meta.LinktimeInfo
-    Zone { Libc.system(toCString(printCommand(file, printer, copies, LinktimeInfo.isWindows))) == 0 }
+    Zone { Libc.system(toCString(printCommand(file, printer, copies, Os.runsOnWindows))) == 0 }
 
   /** Names of the installed printers (CUPS on macOS and Linux; empty on Windows and when none are configured). */
   def printers(): Seq[String] =
     import scala.scalanative.meta.LinktimeInfo
-    if LinktimeInfo.isWindows then return Nil
+    if LinktimeInfo.isWindows then return Nil // keeps popen out of native Windows links
+    if Os.runsOnWindows then return Nil
     Zone {
       val pipe = Libc.popen(toCString("lpstat -e 2>/dev/null"), toCString("r"))
       if pipe == null then Nil

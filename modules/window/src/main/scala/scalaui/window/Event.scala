@@ -124,20 +124,26 @@ trait Window:
 object Window:
   /** Creates a window using the backend for the current OS. */
   def create(title: String, width: Int, height: Int): Window =
-    // link-time checks keep other platforms' bindings out of the binary
+    // link-time checks keep other platforms' bindings out of native binaries; a Cosmopolitan build picks at run time
     import scala.scalanative.meta.LinktimeInfo
-    if LinktimeInfo.isMac then CocoaWindow(title, width, height)
-    else if LinktimeInfo.isWindows then Win32Window(title, width, height)
-    else if LinktimeInfo.isLinux || LinktimeInfo.isFreeBSD then
-      // Wayland when a compositor is running (SCALAUI_X11=1 forces X11), otherwise X11
-      val wayland = sys.env.contains("WAYLAND_DISPLAY") && !sys.env.get("SCALAUI_X11").exists(v => v.nonEmpty && v != "0")
-      if wayland then
-        try WaylandWindow(title, width, height)
-        catch case e: RuntimeException =>
-          if sys.env.contains("SCALAUI_DEBUG") then System.err.println(s"Wayland unavailable (${e.getMessage}), using X11")
-          X11Window(title, width, height)
-      else X11Window(title, width, height)
+    if LinktimeInfo.isMac || LinktimeInfo.isWindows || LinktimeInfo.isLinux || LinktimeInfo.isFreeBSD || Os.isCosmo then
+      Os.byOs(CocoaWindow(title, width, height), Win32Window(title, width, height), unixWindow(title, width, height))
     else throw new UnsupportedOperationException("window backend not implemented for this OS yet")
+
+  /** X11 or Wayland: Linux and the BSDs (and an Intel Mac running a Cosmopolitan build, through XQuartz). */
+  private def unixWindow(title: String, width: Int, height: Int): Window =
+    // a Cosmopolitan build on an Intel Mac: Cocoa through a helper process (SCALAUI_X11=1 uses XQuartz instead)
+    if Os.isCosmo then
+      if scala.scalanative.runtime.Platform.isMac() && !sys.env.get("SCALAUI_X11").exists(v => v.nonEmpty && v != "0") then
+        return MacHelperWindow(title, width, height)
+    // Wayland when a compositor is running (SCALAUI_X11=1 forces X11), otherwise X11
+    val wayland = sys.env.contains("WAYLAND_DISPLAY") && !sys.env.get("SCALAUI_X11").exists(v => v.nonEmpty && v != "0")
+    if wayland then
+      try WaylandWindow(title, width, height)
+      catch case e: RuntimeException =>
+        if sys.env.contains("SCALAUI_DEBUG") then System.err.println(s"Wayland unavailable (${e.getMessage}), using X11")
+        X11Window(title, width, height)
+    else X11Window(title, width, height)
 
 
 /** Window-internal helper for `present` implementations that keep several image copies (double-buffered surfaces): remembers,

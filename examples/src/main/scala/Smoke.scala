@@ -1,0 +1,42 @@
+import scalaui.color.Color
+import scalaui.geom.*
+import scalaui.gpu.*
+import scalaui.font.FontFace
+import scalaui.shaping.Shaper
+import scalaui.text.*
+import scalaui.window.*
+
+/** `demo smoke [frames]`: opens a window, draws `frames` frames (shapes and text), round-trips a string through the
+  * clipboard, then exits. Prints one `smoke:` line per step, so a CI job can tell that a binary runs on a machine
+  * (the Cosmopolitan build runs the same file on Linux, macOS and Windows). Exits with 1 when a step fails. */
+def smoke(frames: Int): Unit =
+  def step(s: String): Unit = { System.out.println(s"smoke: $s"); System.out.flush() }
+  step(s"os ${System.getProperty("os.name")} ${System.getProperty("os.arch")}")
+  val win = Window.create("scalaui smoke", 480, 320)
+  step(s"window ${win.getClass.getSimpleName} ${win.width}x${win.height} scale ${win.scaleFactor}")
+  val gpu = GpuBackend.create(win)
+  step(s"gpu ${gpu.getClass.getSimpleName}")
+  val canvas = new Canvas(gpu.whiteTexture)
+  val textRenderer = new TextRenderer(new GlyphAtlas(gpu))
+  val text = TextLayout.layout("scalaui: one binary", new Shaper(FontFace.notoSans), 22)
+  val events = scala.collection.mutable.ArrayBuffer.empty[Event]
+  var f = 0
+  while f < frames do
+    events ++= win.pollEvents()
+    canvas.begin(win.width, win.height, win.scaleFactor, Color.rgb8(30, 32, 40))
+    canvas.fillRoundedRect(Rect(20, 60, 460, 300), 18, Color.rgb8(70, 90, 200))
+    canvas.fillCircle(Point(240 + 100 * math.sin(f * 0.1), 180), 40, Color(1, 1, 1, 0.5f))
+    textRenderer.draw(canvas, text, Point(20, 12), Color.White)
+    gpu.submit(canvas.finish())
+    f += 1
+    Thread.sleep(16)
+  step(s"frames $f events ${events.size}")
+  events.filterNot(_.isInstanceOf[Event.MouseMoved]).take(20).foreach(e => step(s"  $e"))
+  val probe = s"scalaui smoke ${System.nanoTime()}"
+  scalaui.clipboard.Clipboard.setText(probe)
+  val back = scalaui.clipboard.Clipboard.getText()
+  step(s"clipboard ${if back.contains(probe) then "ok" else s"mismatch: $back"}")
+  gpu.close()
+  win.close()
+  step("done")
+  if !back.contains(probe) then sys.exit(1)
