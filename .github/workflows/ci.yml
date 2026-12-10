@@ -180,7 +180,7 @@ jobs:
           # actions) and its dialogs, each answered by the helper itself
           if [ "$(uname -m)" = x86_64 ]; then
             # (perl's alarm: a hang fails the step in 5 minutes instead of the job timeout)
-            SCALAUI_HELPER_SELFTEST=1 SCALAUI_SMOKE_DIALOGS=1 perl -e 'alarm shift; exec @ARGV' 300 sh ./scalaui-demo.com smoke 120 | tee selftest.log
+            SCALAUI_HELPER_SELFTEST=1 SCALAUI_SMOKE_DIALOGS=1 SCALAUI_DEBUG=1 perl -e 'alarm shift; exec @ARGV' 300 sh ./scalaui-demo.com smoke 120 2>&1 | grep -Ev "^mac helper (<-|->) [0-9]" | tee selftest.log
             for e in "TextInput(héllo" "MenuAction(7)" "AccessPress(0)" "AccessSetSelection(1,0,2)" "dialog confirm true"; do
               grep -qF "$e" selftest.log || { echo "missing: $e"; exit 1; }
             done
