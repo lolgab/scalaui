@@ -14,6 +14,12 @@ def smoke(frames: Int): Unit =
   step(s"os ${System.getProperty("os.name")} ${System.getProperty("os.arch")}")
   val win = Window.create("scalaui smoke", 480, 320)
   step(s"window ${win.getClass.getSimpleName} ${win.width}x${win.height} scale ${win.scaleFactor}")
+  // a native menu bar and an accessibility tree (the Intel Mac helper's self-test chooses/presses them)
+  win.setMenuBar(Seq(MenuEntry.Submenu("File", Seq(MenuEntry.Item("Open", 7, "mod+o"), MenuEntry.Separator,
+    MenuEntry.Submenu("Recent", Seq(MenuEntry.Item("a.txt", 8)))))))
+  win.setAccessibility(Seq(AccessNode(AccessRole.Button, "OK", Rect(20, 60, 120, 90)),
+    AccessNode(AccessRole.TextInput, "Name", Rect(20, 100, 220, 130), "hello", text = Some(AccessText(5, 5, 5)))))
+  step(s"native menus ${win.hasNativeMenus}")
   val gpu = GpuBackend.create(win)
   step(s"gpu ${gpu.getClass.getSimpleName}")
   val canvas = new Canvas(gpu.whiteTexture)
@@ -36,6 +42,14 @@ def smoke(frames: Int): Unit =
   scalaui.clipboard.Clipboard.setText(probe)
   val back = scalaui.clipboard.Clipboard.getText()
   step(s"clipboard ${if back.contains(probe) then "ok" else s"mismatch: $back"}")
+  // SCALAUI_SMOKE_DIALOGS=1: a dialog of each kind (they must be answered: the Intel Mac helper's self-test does that)
+  if sys.env.contains("SCALAUI_SMOKE_DIALOGS") then
+    import scalaui.dialogs.Dialogs
+    step(s"dialog open ${Dialogs.openFile("Pick", Seq("txt"))}")
+    step(s"dialog directory ${Dialogs.openDirectory()}")
+    step(s"dialog save ${Dialogs.saveFile("Save as", "a.txt")}")
+    Dialogs.message("Hello", "a message")
+    step(s"dialog confirm ${Dialogs.confirm("Sure?", "a question")}")
   gpu.close()
   win.close()
   step("done")
