@@ -490,6 +490,16 @@ static void createWindow(NSString *title, double w, double h) {
     });
 }
 
+// Ends the modal loop of dialog `id` with `code`, checking again until it has been answered: a panel can take a while
+// to show (seconds on a busy machine), and stopping before its modal loop runs does nothing.
+static void selftestAnswer(int32_t id, int32_t *answered, NSModalResponse code) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (*answered == id) return;
+        if (NSApp.modalWindow) [NSApp stopModalWithCode:code];
+        selftestAnswer(id, answered, code);
+    });
+}
+
 static void handle(NSData *frame) {
     Rd r = { frame.bytes, (const uint8_t *)frame.bytes + frame.length };
     if (r.p >= r.end) return;
@@ -579,11 +589,10 @@ static void handle(NSData *frame) {
         }
         case C_DIALOG: {
             int32_t id = getI(&r), kind = getI(&r); NSString *title = getS(&r), *arg = getS(&r);
-            // SCALAUI_HELPER_SELFTEST: answer the dialog shortly after it opens (open/save panels: cancel; alerts: the
-            // first button), so the whole request/reply path runs without anyone clicking
-            if (getenv("SCALAUI_HELPER_SELFTEST")) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 700 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-                [NSApp stopModalWithCode:kind <= 3 ? NSModalResponseCancel : NSAlertFirstButtonReturn];
-            });
+            // SCALAUI_HELPER_SELFTEST: answer the dialog once it shows (open/save panels: cancel; alerts: the first
+            // button), so the whole request/reply path runs without anyone clicking
+            static int32_t answered = -1;
+            if (getenv("SCALAUI_HELPER_SELFTEST")) selftestAnswer(id, &answered, kind <= 3 ? NSModalResponseCancel : NSAlertFirstButtonReturn);
             if (kind <= 3) {
                 NSSavePanel *p = kind == 3 ? [NSSavePanel savePanel] : [NSOpenPanel openPanel];
                 p.message = title;
@@ -600,6 +609,7 @@ static void handle(NSData *frame) {
                 if (kind == 5) { [a addButtonWithTitle:@"Yes"]; [a addButtonWithTitle:@"No"]; } else [a addButtonWithTitle:@"OK"];
                 replyString(id, [a runModal] == NSAlertFirstButtonReturn ? @"1" : @"0");
             }
+            answered = id;
             break;
         }
         case C_CLOSE: exit(0);
