@@ -63,8 +63,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          # Scala Native needs clang/clang++ on PATH (the runner image normally ships LLVM)
-          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) { choco install llvm -y --no-progress }
+          # Scala Native needs clang/clang++ on PATH. The image's LLVM can be older than its MSVC standard library accepts
+          # (MSVC 14.52's STL wants Clang 22: "error STL1000: Unexpected compiler version"), so take the current release.
+          choco upgrade llvm -y --no-progress
           "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
           clang --version
 
