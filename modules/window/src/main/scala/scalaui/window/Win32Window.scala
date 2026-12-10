@@ -6,7 +6,14 @@ import scala.collection.mutable
 import scala.collection.mutable.ArrayBuffer
 
 /** Win32 API bindings (user32/gdi32/kernel32 ship with Windows; nothing third-party). Structs are poked by byte offset. */
-@link("user32") @link("gdi32") @link("kernel32") @link("shell32") @link("advapi32") @link("imm32") @extern private[scalaui] object W:
+/** Window procedure thunk of Cosmopolitan builds (scalaui_cosmo.c). */
+@extern private object CosmoWin:
+  def scalaui_cosmo_set_wndproc(f: CFuncPtr4[Ptr[Byte], CUnsignedInt, CUnsignedLongLong, CLongLong, CLongLong]): Unit = extern
+  def scalaui_cosmo_wndproc_ptr(): Ptr[Byte] = extern
+
+// the native libraries are linked through Os.byOs (WindowsLibs), so Cosmopolitan builds, which import these functions
+// into the executable instead (scalaui_cosmo_win.S), do not ask for them
+@extern private[scalaui] object W:
   def GetModuleHandleW(name: Ptr[CShort]): Ptr[Byte] = extern
   def RegisterClassExW(wc: Ptr[Byte]): CUnsignedShort = extern
   def CreateWindowExW(exStyle: CUnsignedInt, cls: Ptr[CShort], title: Ptr[CShort], style: CUnsignedInt, x: CInt, y: CInt, w: CInt, h: CInt,
@@ -497,7 +504,12 @@ object Win32Window:
       var i = 0; while i < 80 do { wc(i) = 0.toByte; i += 1 }
       (wc.asInstanceOf[Ptr[CUnsignedInt]])(0) = 80.toUInt
       (wc + 4).asInstanceOf[Ptr[CUnsignedInt]](0) = 0x0003.toUInt // CS_HREDRAW | CS_VREDRAW
-      (wc + 8).asInstanceOf[Ptr[CFuncPtr4[Ptr[Byte], CUnsignedInt, CUnsignedLongLong, CLongLong, CLongLong]]](0) = CFuncPtr4.fromScalaFunction(wndProc)
+      val proc = CFuncPtr4.fromScalaFunction(wndProc)
+      if Os.isCosmo then
+        // Windows calls the window procedure with its own calling convention: a C thunk forwards to the Scala one
+        CosmoWin.scalaui_cosmo_set_wndproc(proc)
+        (wc + 8).asInstanceOf[Ptr[Ptr[Byte]]](0) = CosmoWin.scalaui_cosmo_wndproc_ptr()
+      else (wc + 8).asInstanceOf[Ptr[CFuncPtr4[Ptr[Byte], CUnsignedInt, CUnsignedLongLong, CLongLong, CLongLong]]](0) = proc
       (wc + 24).asInstanceOf[Ptr[Ptr[Byte]]](0) = inst
       (wc + 40).asInstanceOf[Ptr[Ptr[Byte]]](0) = W.LoadCursorW(null, 32512L.toPtr[Byte]) // IDC_ARROW
       (wc + 64).asInstanceOf[Ptr[Ptr[CShort]]](0) = wide(ClassName)

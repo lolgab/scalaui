@@ -6,7 +6,7 @@ import scala.collection.mutable
 type Id = Ptr[Byte]
 
 /** Pointer-based wrappers around struct-by-value calls, implemented in `resources/scala-native/scalaui_objc.c`. */
-@link("objc") @extern private[scalaui] object Shim:
+@extern private[scalaui] object Shim:
   @blocking def scalaui_ret_rect(self: Ptr[Byte], sel: Ptr[Byte], out: Ptr[CDouble]): Unit = extern
   @blocking def scalaui_ret_point(self: Ptr[Byte], sel: Ptr[Byte], out: Ptr[CDouble]): Unit = extern
   @blocking def scalaui_init_window(self: Ptr[Byte], sel: Ptr[Byte], rect: Ptr[CDouble], style: CUnsignedLongLong, backing: CLongLong, defer: CChar): Ptr[Byte] = extern
@@ -18,7 +18,7 @@ type Id = Ptr[Byte]
   @blocking def scalaui_set_viewport(self: Ptr[Byte], sel: Ptr[Byte], w: CDouble, h: CDouble): Unit = extern
 
 /** ScaluiView and window helpers from the C shim. */
-@link("objc") @extern private[scalaui] object ViewShim:
+@extern private[scalaui] object ViewShim:
   /** Mirrors `ScaluiViewEvent` in the shim: type, 3 doubles, malloc'ed UTF-8 text. */
   type ViewEvent = CStruct5[CInt, CDouble, CDouble, CDouble, CString]
   @blocking def scalaui_view_create(w: CDouble, h: CDouble): Ptr[Byte] = extern
@@ -44,9 +44,11 @@ type Id = Ptr[Byte]
   /** Pops one pending "open URL" request from the app-level queue the Apple Event handler fills, or null. The
     * caller owns the string and frees it with [[scalaui_free]]. */
   @blocking def scalaui_app_poll_url(): CString = extern
+  /** Cosmopolitan builds: resolves the Objective-C runtime functions (scalaui_cosmo.c); 0 when libobjc is not found. */
+  def scalaui_cosmo_objc_init(): CInt = extern
 
 /** Objective-C runtime plus the handful of CoreGraphics/CoreFoundation C functions we need. All Apple system libraries. */
-@link("objc") @extern private[scalaui] object C:
+@extern private[scalaui] object C:
   def objc_getClass(name: CString): Id = extern
   def sel_registerName(name: CString): Id = extern
 
@@ -77,15 +79,23 @@ type Id = Ptr[Byte]
   */
 private[scalaui] object Frameworks:
   private var loaded = false
+  private val frameworks = List("AppKit", "QuartzCore", "Metal", "CoreGraphics", "CoreFoundation")
   def load(): Unit =
     if !loaded then
       loaded = true
-      List("AppKit", "QuartzCore", "Metal", "CoreGraphics", "CoreFoundation").foreach { f =>
-        Zone { Dl.dlopen(toCString(s"/System/Library/Frameworks/$f.framework/$f"), 1) } // RTLD_LAZY
-      }
+      if Os.isCosmo then
+        // a Cosmopolitan build: the Objective-C runtime and the frameworks through cosmo_dlopen, and the runtime
+        // functions that Scala and the shim call by name resolved into the stubs of scalaui_cosmo.c
+        frameworks.foreach(f => DynLib.open(s"/System/Library/Frameworks/$f.framework/$f"))
+        if ViewShim.scalaui_cosmo_objc_init() == 0 then throw new RuntimeException(s"cannot load the Objective-C runtime: ${DynLib.lastError}")
+      else
+        frameworks.foreach { f =>
+          Zone { Dl.dlopen(toCString(s"/System/Library/Frameworks/$f.framework/$f"), 1) } // RTLD_LAZY
+        }
   private def sym(name: String): Ptr[Byte] =
     load()
-    val p = Zone { Dl.dlsym((-2L).toPtr[Byte], toCString(name)) } // RTLD_DEFAULT
+    // RTLD_DEFAULT is (void *)-2 on macOS; cosmo_dlsym hands the handle to macOS's dlsym as it is
+    val p = Zone { if Os.isCosmo then CosmoDl.cosmo_dlsym((-2L).toPtr[Byte], toCString(name)) else Dl.dlsym((-2L).toPtr[Byte], toCString(name)) }
     if p == null then throw new RuntimeException(s"missing system symbol $name")
     p
   private lazy val fColorSpace = CFuncPtr.fromPtr[CFuncPtr0[Id]](sym("CGColorSpaceCreateDeviceRGB"))
@@ -110,7 +120,7 @@ private[scalaui] object ObjC:
   private val selCache = mutable.HashMap.empty[String, Id]
   private val clsCache = mutable.HashMap.empty[String, Id]
 
-  def sel(name: String): Id = selCache.getOrElseUpdate(name, Zone { C.sel_registerName(toCString(name)) })
+  def sel(name: String): Id = selCache.getOrElseUpdate(name, { Frameworks.load(); Zone { C.sel_registerName(toCString(name)) } })
   def cls(name: String): Id = clsCache.getOrElseUpdate(name, { Frameworks.load(); Zone { C.objc_getClass(toCString(name)) } })
 
   def send(o: Id, s: String): Id = C.msg(o, sel(s))

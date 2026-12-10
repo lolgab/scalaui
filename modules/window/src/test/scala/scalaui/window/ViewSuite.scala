@@ -1,23 +1,28 @@
 package scalaui.window
 
 import scala.scalanative.unsafe.*
-import scala.scalanative.meta.LinktimeInfo
 import ObjC.*
 
-@link("objc") @extern private object TestMsg:
+// libobjc: linked by the shim (scalaui_objc.c) on macOS, loaded at run time in Cosmopolitan builds
+@extern private object TestMsg:
   @name("objc_msgSend") def text(self: Id, sel: Id, s: Id, loc: CLongLong, len: CLongLong): Id = extern
   @name("objc_msgSend") def size(self: Id, sel: Id, w: CDouble, h: CDouble): Id = extern
   @name("objc_msgSend") def marked(self: Id, sel: Id, s: Id, l1: CLongLong, n1: CLongLong, l2: CLongLong, n2: CLongLong): Id = extern
 
 /** Drives the ScaluiView's NSTextInputClient and drag methods directly (no real input events are synthesized). */
 class ViewSuite extends munit.FunSuite:
-  // inline + link-time check: on other platforms the Cocoa calls are dropped from the binary entirely
+  // inline + Os.byOs: on other platforms the Cocoa calls are dropped from the binary entirely (a Cosmopolitan build
+  // runs them on Macs)
   private inline def withView(inline f: Id => Unit): Unit =
-    if LinktimeInfo.isMac then
-      Frameworks.load()
-      send(cls("NSApplication"), "sharedApplication")
-      val v = ViewShim.scalaui_view_create(100, 100)
-      f(v)
+    Os.byOs(
+      {
+        Frameworks.load()
+        send(cls("NSApplication"), "sharedApplication")
+        val v = ViewShim.scalaui_view_create(100, 100)
+        f(v)
+      },
+      (),
+      ())
 
   private def drain(v: Id): Seq[(Int, Double, Double, Double, String)] =
     val e = stackalloc[ViewShim.ViewEvent]()

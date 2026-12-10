@@ -345,7 +345,7 @@ final class VulkanBackend private (api: VulkanApi, window: Option[Window]) exten
 
   // ---------- initialisation ----------
   private def init(): Unit = Zone {
-    val isMac = scala.scalanative.meta.LinktimeInfo.isMac
+    val isMac = scalaui.window.Os.runsOnMac
     val instExts = if isMac then Seq("VK_KHR_portability_enumeration", "VK_KHR_get_physical_device_properties2") else Seq.empty
     def strings(xs: Seq[String]): Ptr[Byte] =
       val arr = z(8 * xs.length.max(1))

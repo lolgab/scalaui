@@ -276,12 +276,7 @@ final class CocoaWindow private (private val app: Id, private val win: Id, priva
     val f = long(ev, "modifierFlags")
     Modifiers(shift = (f & (1L << 17)) != 0, control = (f & (1L << 18)) != 0, alt = (f & (1L << 19)) != 0, command = (f & (1L << 20)) != 0)
 
-  private def keyOf(code: Int): Key = code match
-    case 123 => Key.Left; case 124 => Key.Right; case 125 => Key.Down; case 126 => Key.Up
-    case 115 => Key.Home; case 119 => Key.End; case 116 => Key.PageUp; case 121 => Key.PageDown
-    case 51 => Key.Backspace; case 117 => Key.Delete; case 36 | 76 => Key.Enter
-    case 48 => Key.Tab; case 53 => Key.Escape; case 49 => Key.Space
-    case c => Key.Other(c)
+  private def keyOf(code: Int): Key = CocoaWindow.keyOf(code)
 
   // Two native pixel buffers shown alternately without copying: a CGImage over a buffer is handed to the layer and Core Animation
   // may read it until the next commit, so the next frame is composed in the other buffer. Each buffer remembers what it lacks.
@@ -330,6 +325,13 @@ final class CocoaWindow private (private val app: Id, private val win: Id, priva
     send(pool, "drain")
 
 object CocoaWindow:
+  /** The [[Key]] of a macOS virtual key code (`-[NSEvent keyCode]`). */
+  private[window] def keyOf(code: Int): Key = code match
+    case 123 => Key.Left; case 124 => Key.Right; case 125 => Key.Down; case 126 => Key.Up
+    case 115 => Key.Home; case 119 => Key.End; case 116 => Key.PageUp; case 121 => Key.PageDown
+    case 51 => Key.Backspace; case 117 => Key.Delete; case 36 | 76 => Key.Enter
+    case 48 => Key.Tab; case 53 => Key.Escape; case 49 => Key.Space
+    case c => Key.Other(c)
   private[window] var liveResize: () => Unit = () => ()
   // a plain function (no captures), as C callbacks require. AppKit calls it from inside one of our `@blocking` native calls
   // (event polling, window changes), i.e. with the thread Unmanaged: run the frame as ordinary Scala, then hand the thread back.

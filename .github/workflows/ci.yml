@@ -135,6 +135,57 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # One Cosmopolitan libc executable for every OS (tools/cosmo-build.sh), built once with scalino...
+  cosmo-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lolgab/scalino/setup-scalino@main
+      - name: Build the APE
+        run: tools/cosmo-build.sh scalaui-demo.com --native-mode release-fast
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scalaui-demo-cosmo
+          path: scalaui-demo.com
+          if-no-files-found: error
+
+  # ...and the same file run on each OS: `demo smoke` opens a window, draws frames and round-trips the clipboard
+  cosmo-run:
+    needs: cosmo-build
+    name: cosmo (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15-intel: Cocoa through the helper process (MacHelperWindow); macos-latest: Cocoa in process
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: scalaui-demo-cosmo }
+      - name: Smoke (Linux, X11 + lavapipe)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers libvulkan1
+          chmod +x scalaui-demo.com
+          SCALAUI_DEBUG=1 xvfb-run -a -s "-screen 0 1280x1024x24" sh ./scalaui-demo.com smoke 60
+      - name: Smoke (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          chmod +x scalaui-demo.com
+          SCALAUI_DEBUG=1 sh ./scalaui-demo.com smoke 60
+          # the helper's own input path: a click, Cmd+A, a composition and typed text fed to its window
+          SCALAUI_HELPER_SELFTEST=1 sh ./scalaui-demo.com smoke 120 | tee selftest.log
+          if [ "$(uname -m)" = x86_64 ]; then grep -q "TextInput(héllo" selftest.log; fi
+      - name: Smoke (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:SCALAUI_DEBUG = "1"
+          .\scalaui-demo.com smoke 60
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   site:
     runs-on: ubuntu-latest
     steps:
