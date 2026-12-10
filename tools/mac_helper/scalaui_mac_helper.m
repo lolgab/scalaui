@@ -491,13 +491,15 @@ static void createWindow(NSString *title, double w, double h) {
 }
 
 // Ends the modal loop of dialog `id` with `code`, checking again until it has been answered: a panel can take a while
-// to show (seconds on a busy machine), and stopping before its modal loop runs does nothing.
+// to show (seconds on a busy machine), and stopping before its modal loop runs does nothing. A run-loop timer, not
+// dispatch: commands are handled in main-queue blocks, and while one waits in a modal loop no other block runs.
 static void selftestAnswer(int32_t id, int32_t *answered, NSModalResponse code) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
-        if (*answered == id) return;
+    NSTimer *t = [NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
+        if (*answered == id) { [timer invalidate]; return; }
+        if (getenv("SCALAUI_DEBUG")) fprintf(stderr, "mac helper: self-test, dialog %d: modal window %s\n", id, NSApp.modalWindow.description.UTF8String ?: "none");
         if (NSApp.modalWindow) [NSApp stopModalWithCode:code];
-        selftestAnswer(id, answered, code);
-    });
+    }];
+    [NSRunLoop.mainRunLoop addTimer:t forMode:NSRunLoopCommonModes];
 }
 
 static void handle(NSData *frame) {
@@ -593,6 +595,7 @@ static void handle(NSData *frame) {
             // button), so the whole request/reply path runs without anyone clicking
             static int32_t answered = -1;
             if (getenv("SCALAUI_HELPER_SELFTEST")) selftestAnswer(id, &answered, kind <= 3 ? NSModalResponseCancel : NSAlertFirstButtonReturn);
+            if (getenv("SCALAUI_DEBUG")) fprintf(stderr, "mac helper: dialog %d (kind %d) opening\n", id, kind);
             if (kind <= 3) {
                 NSSavePanel *p = kind == 3 ? [NSSavePanel savePanel] : [NSOpenPanel openPanel];
                 p.message = title;
@@ -610,6 +613,7 @@ static void handle(NSData *frame) {
                 replyString(id, [a runModal] == NSAlertFirstButtonReturn ? @"1" : @"0");
             }
             answered = id;
+            if (getenv("SCALAUI_DEBUG")) fprintf(stderr, "mac helper: dialog %d answered\n", id);
             break;
         }
         case C_CLOSE: exit(0);
