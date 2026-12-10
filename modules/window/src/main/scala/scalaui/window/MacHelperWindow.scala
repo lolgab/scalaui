@@ -3,6 +3,8 @@ package scalaui.window
 import java.io.ByteArrayOutputStream
 import java.nio.file.{Files, Path, Paths, StandardCopyOption}
 import scala.collection.mutable.ArrayBuffer
+import scala.scalanative.posix.{fcntl, unistd}
+import scala.scalanative.posix.sys.mman
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
 
@@ -44,7 +46,8 @@ object PlatformDialogs:
   * way, input and window events come back. It also serves the clipboard and the file dialogs. Rendering is the software
   * renderer's.
   */
-final class MacHelperWindow private (pid: Int, toHelper: Int, fromHelper: Int, title0: String, width0: Int, height0: Int) extends Window:
+final class MacHelperWindow private (pid: Int, toHelper: Int, fromHelper: Int, title0: String, width0: Int, height0: Int, frameDir: Path)
+    extends Window:
   import MacHelperWindow.*
 
   private var w = 0.0; private var h = 0.0; private var scale = 1.0
@@ -165,6 +168,10 @@ final class MacHelperWindow private (pid: Int, toHelper: Int, fromHelper: Int, t
         case _ => hoverPaths = Nil; pending += Event.FilesDropped(ps, x, y)
     case E_MOVED => pos = (gf().round.toInt, gf().round.toInt); fullscreen = gi() != 0
     case E_REPLY => val id = gi(); val ok = gi() != 0; val data = gb(); replies(id) = if ok then Some(data) else None
+    case E_PRESENTED => presenting = false
+    case E_MENU => pending += Event.MenuAction(gi())
+    case E_ACCESS_PRESS => pending += Event.AccessPress(gi())
+    case E_ACCESS_SELECT => val i = gi(); val loc = gi(); pending += Event.AccessSetSelection(i, loc, loc + gi())
     case _ => ()
 
   /** Sends a request and waits for its reply (events that arrive meanwhile are kept for the next poll). */
@@ -205,12 +212,54 @@ final class MacHelperWindow private (pid: Int, toHelper: Int, fromHelper: Int, t
     val x1 = math.min(pixelWidth, x + rw); val y1 = math.min(pixelHeight, y + rh)
     if x1 <= x0 || y1 <= y0 then return
     val cw = x1 - x0; val ch = y1 - y0
+    if !noSharedFrame && (pixelWidth != sharedW || pixelHeight != sharedH) then shareFrame(pixelWidth, pixelHeight)
+    if shared != null then
+      while presenting && !closed do pump(block = true) // the helper is done reading the previous frame
+      var r = 0
+      while r < ch do
+        val off = ((y0 + r) * pixelWidth + x0) * 4
+        scala.scalanative.libc.string.memcpy(shared + off.toLong, rgba.atUnsafe(off), (cw * 4).toCSize)
+        r += 1
+      Msg(C_PRESENT_SHM).i(pixelWidth).i(pixelHeight).i(x0).i(y0).i(cw).i(ch).send()
+      presenting = true
+      return
     val rows = new Array[Byte](cw * ch * 4)
     var r = 0
     while r < ch do
       System.arraycopy(rgba, ((y0 + r) * pixelWidth + x0) * 4, rows, r * cw * 4, cw * 4)
       r += 1
     Msg(C_PRESENT).i(pixelWidth).i(pixelHeight).i(x0).i(y0).i(cw).i(ch).raw(rows).send()
+
+  // The frame memory shared with the helper: the app writes the changed rows, the helper copies them to the screen and
+  // answers E_PRESENTED. Without it (SCALAUI_HELPER_SHM=0, or when mapping fails) frames go through the pipe.
+  private var shared: Ptr[Byte] = null; private var sharedW = 0; private var sharedH = 0
+  private var noSharedFrame = sys.env.get("SCALAUI_HELPER_SHM").contains("0")
+  private var presenting = false
+
+  private def unshare(): Unit =
+    if shared != null then { mman.munmap(shared, sharedW.toCSize * sharedH.toCSize * 4.toCSize); shared = null }
+    sharedW = 0; sharedH = 0
+
+  /** A file of the frame's size, mapped here and by the helper, then removed (the mappings stay). */
+  private def shareFrame(pw: Int, ph: Int): Unit = Zone {
+    while presenting && !closed do pump(block = true)
+    unshare()
+    val size = pw.toCSize * ph.toCSize * 4.toCSize
+    val path = frameDir.resolve(s".frame-${System.identityHashCode(this)}-${System.nanoTime()}").toString
+    val fd = fcntl.open(toCString(path), fcntl.O_RDWR | fcntl.O_CREAT | fcntl.O_EXCL, 384.toUInt) // 0600
+    var ok = false
+    if fd >= 0 then
+      try
+        if unistd.ftruncate(fd, size.toLong.toSize) == 0 then
+          val p = mman.mmap(null, size, mman.PROT_READ | mman.PROT_WRITE, mman.MAP_SHARED, fd, 0.toSize)
+          if p != null && p.toLong != -1L then
+            shared = p; sharedW = pw; sharedH = ph
+            ok = request(id => Msg(C_SHM).i(id).s(path).i(pw).i(ph)).isDefined
+      finally { unistd.close(fd); unistd.unlink(toCString(path)) }
+    if !ok then
+      if debug then System.err.println(s"mac helper: no shared frame memory ($path), frames go through the pipe")
+      unshare(); noSharedFrame = true
+  }
 
   def setTitle(title: String): Unit = Msg(C_TITLE).s(title).send()
   def close(): Unit =
@@ -219,6 +268,7 @@ final class MacHelperWindow private (pid: Int, toHelper: Int, fromHelper: Int, t
       closed = true
       HelperLibc.close(toHelper); HelperLibc.close(fromHelper)
       HelperLibc.waitpid(pid, null, 0)
+      unshare()
       if PlatformDialogs.backend.contains(dialogs) then PlatformDialogs.backend = None
       if PlatformClipboard.backend.contains(clipboard) then PlatformClipboard.backend = None
   override def setCursor(icon: CursorIcon): Unit = if icon != cursor then { cursor = icon; Msg(C_CURSOR).i(icon.ordinal).send() }
@@ -235,6 +285,50 @@ final class MacHelperWindow private (pid: Int, toHelper: Int, fromHelper: Int, t
   override def setPosition(x: Int, y: Int): Unit = Msg(C_POSITION).f(x).f(y).send()
   override def setIcon(rgba: Array[Byte], pixelWidth: Int, pixelHeight: Int): Unit =
     Msg(C_ICON).i(pixelWidth).i(pixelHeight).bytes(rgba).send()
+
+  override def hasNativeMenus: Boolean = true
+  override def setMenuBar(menus: Seq[MenuEntry.Submenu]): Unit =
+    val m = Msg(C_MENUBAR).i(menus.length)
+    menus.foreach(sub => menuEntries(m.s(sub.title), sub.entries))
+    m.send()
+  override def setTray(rgba: Array[Byte], pixelWidth: Int, pixelHeight: Int, tooltip: String, menu: Seq[MenuEntry]): Unit =
+    require(rgba.length >= pixelWidth * pixelHeight * 4, "pixel buffer too small")
+    menuEntries(Msg(C_TRAY).i(pixelWidth).i(pixelHeight).bytes(rgba).s(tooltip), menu).send()
+  override def removeTray(): Unit = Msg(C_TRAY_REMOVE).send()
+
+  /** See `readMenu` in the helper. */
+  private def menuEntries(m: Msg, entries: Seq[MenuEntry]): Msg =
+    m.i(entries.length)
+    entries.foreach {
+      case MenuEntry.Separator => m.i(0)
+      case MenuEntry.Submenu(title, nested) => menuEntries(m.i(2).s(title), nested)
+      case MenuEntry.Item(title, id, shortcut, enabled, checked) =>
+        val sc = Shortcut.parse(shortcut, isMac = true)
+        val mask = sc.fold(0)(k => (if k.shift then 1 << 17 else 0) | (if k.control then 1 << 18 else 0) | (if k.alt then 1 << 19 else 0) | (if k.command then 1 << 20 else 0))
+        m.i(1).s(title).i(id).s(sc.fold("")(k => CocoaWindow.menuKey(k.key))).i(mask).i(if enabled then 1 else 0).i(if checked then 1 else 0)
+    }
+    m
+
+  private var lastAccess = Vector.empty[AccessNode]
+  override def setAccessibility(nodes: Seq[AccessNode]): Unit =
+    val m = Msg(C_ACCESS).i(nodes.length)
+    nodes.foreach { a =>
+      val flags = (if a.focused then 1 else 0) | (if a.disabled then 2 else 0) | (if a.checked.isDefined then 4 else 0) | (if a.checked.contains(true) then 8 else 0)
+      val t = a.text
+      m.s(CocoaWindow.axRole(a.role)).s(a.label).s(a.value).f(a.bounds.x0).f(a.bounds.y0).f(a.bounds.width).f(a.bounds.height).i(flags)
+        .i(if t.isEmpty then 0 else if t.get.multiline then 2 else 1).i(t.fold(0)(_.selStart)).i(t.fold(0)(_.selEnd))
+    }
+    // text fields whose text or selection changed: VoiceOver is told (same rule as CocoaWindow)
+    val posts = nodes.zipWithIndex.flatMap { (a, i) =>
+      lastAccess.lift(i).filter(p => p.text.isDefined && a.text.isDefined && p.label == a.label).flatMap { p =>
+        if p.value != a.value then Some((i, 0))
+        else if p.text.map(t => (t.selStart, t.selEnd)) != a.text.map(t => (t.selStart, t.selEnd)) then Some((i, 1))
+        else None
+      }
+    }
+    m.i(posts.length); posts.foreach((i, k) => m.i(i).i(k))
+    m.send()
+    lastAccess = nodes.toVector
 
   private[window] val clipboard: PlatformClipboard.Backend = new PlatformClipboard.Backend:
     def get(mime: String): Option[Array[Byte]] = request(id => Msg(C_CLIP_GET).i(id).s(mime))
@@ -263,11 +357,14 @@ object MacHelperWindow:
   private final val C_IME = 5; private final val C_MINSIZE = 6; private final val C_RESIZABLE = 7; private final val C_FULLSCREEN = 8
   private final val C_MINIMIZED = 9; private final val C_ONTOP = 10; private final val C_VISIBLE = 11; private final val C_FOCUS = 12
   private final val C_ATTENTION = 13; private final val C_POSITION = 14; private final val C_ICON = 15; private final val C_CLIP_GET = 16
-  private final val C_CLIP_SET = 17; private final val C_DIALOG = 18; private final val C_CLOSE = 19
+  private final val C_CLIP_SET = 17; private final val C_DIALOG = 18; private final val C_CLOSE = 19; private final val C_MENUBAR = 20
+  private final val C_TRAY = 21; private final val C_TRAY_REMOVE = 22; private final val C_ACCESS = 23; private final val C_SHM = 24
+  private final val C_PRESENT_SHM = 25
   private final val E_READY = 1; private final val E_MOUSE = 2; private final val E_SCROLL = 3; private final val E_KEYDOWN = 4
   private final val E_KEYUP = 5; private final val E_TEXT = 6; private final val E_COMPOSE = 7; private final val E_RESIZE = 8
   private final val E_FOCUS = 9; private final val E_THEME = 10; private final val E_CLOSE = 11; private final val E_DROP = 12
-  private final val E_MOVED = 13; private final val E_REPLY = 14
+  private final val E_MOVED = 13; private final val E_REPLY = 14; private final val E_MENU = 15; private final val E_ACCESS_PRESS = 16
+  private final val E_ACCESS_SELECT = 17; private final val E_PRESENTED = 18
 
   private final val Resource = "/scalaui/mac-helper-x86_64"
 
@@ -313,8 +410,10 @@ object MacHelperWindow:
   }
 
   def apply(title: String, width: Int, height: Int): MacHelperWindow =
-    val (pid, toHelper, fromHelper) = spawn(helperPath(title).toString)
-    val win = new MacHelperWindow(pid, toHelper, fromHelper, title, width, height)
+    val helper = helperPath(title)
+    val (pid, toHelper, fromHelper) = spawn(helper.toString)
+    // the shared frame files are created next to the helper (only the user can write there), and removed at once
+    val win = new MacHelperWindow(pid, toHelper, fromHelper, title, width, height, helper.getParent)
     win.start()
     PlatformClipboard.backend = Some(win.clipboard)
     PlatformDialogs.backend = Some(win.dialogs)

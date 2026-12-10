@@ -5,6 +5,6 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out="$here/../../modules/window/src/main/resources/scalaui/mac-helper-x86_64"
 xcrun clang -arch x86_64 -mmacosx-version-min=10.13 -fobjc-arc -Os -Wall -Wextra -Wno-unused-parameter \
-  -framework Cocoa -framework QuartzCore "$here/scalaui_mac_helper.m" -o "$out"
+  -framework Cocoa -framework QuartzCore -framework IOSurface "$here/scalaui_mac_helper.m" -o "$out"
 strip -x "$out"
 ls -l "$out"

@@ -175,9 +175,14 @@ jobs:
         run: |
           chmod +x scalaui-demo.com
           SCALAUI_DEBUG=1 sh ./scalaui-demo.com smoke 60
-          # the helper's own input path: a click, Cmd+A, a composition and typed text fed to its window
-          SCALAUI_HELPER_SELFTEST=1 sh ./scalaui-demo.com smoke 120 | tee selftest.log
-          if [ "$(uname -m)" = x86_64 ]; then grep -q "TextInput(héllo" selftest.log; fi
+          # Intel: the helper's own input path (a click, Cmd+A, a composition, typed text, a menu item, VoiceOver
+          # actions) and its dialogs, each answered by the helper itself
+          if [ "$(uname -m)" = x86_64 ]; then
+            SCALAUI_HELPER_SELFTEST=1 SCALAUI_SMOKE_DIALOGS=1 sh ./scalaui-demo.com smoke 120 | tee selftest.log
+            for e in "TextInput(héllo" "MenuAction(7)" "AccessPress(0)" "AccessSetSelection(1,0,2)" "dialog confirm true"; do
+              grep -qF "$e" selftest.log || { echo "missing: $e"; exit 1; }
+            done
+          fi
       - name: Smoke (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
