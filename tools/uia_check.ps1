@@ -10,12 +10,6 @@ param([Parameter(Mandatory = $true)][string]$Exe, [int]$Frames = 900)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [System.Windows.Automation.AutomationElement]
-# the Win32 proxies (title bar, menus, standard controls) of the .NET Framework client: loaded explicitly, as they are not
-# always registered on their own
-try {
-    [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly(
-        (New-Object System.Reflection.AssemblyName "UIAutomationClientsideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35"))
-} catch { Write-Host "uia: client-side providers not registered: $($_.Exception.Message)" }
 $Scope = [System.Windows.Automation.TreeScope]
 
 function Named($parent, [string]$name) {
@@ -104,17 +98,11 @@ for ($i = 0; $i -lt 25 -and -not $open; $i++) {
         if ($open) { break }
     }
 }
-# what a screen reader sees while the menu is open: the focused element (Narrator follows focus), the desktop's windows
-# and the raw children of ours
-function Describe($e) { if ($e) { "{0} '{1}' class '{2}'" -f $e.Current.ControlType.ProgrammaticName, $e.Current.Name, $e.Current.ClassName } else { "none" } }
-Write-Host "uia: focused while the menu is open: $(Describe ([System.Windows.Automation.AutomationElement]::FocusedElement))"
-foreach ($top in $A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)) { Write-Host "uia: top-level $(Describe $top)" }
-$raw = [System.Windows.Automation.TreeWalker]::RawViewWalker
-for ($c = $raw.GetFirstChild($win); $c; $c = $raw.GetNextSibling($c)) { Write-Host "uia: raw child $(Describe $c)" }
 if ($open) {
     $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 } else {
-    # the popup is not in the UI Automation tree here: choose the item by its access key instead
+    # the .NET Framework client on CI runners shows no standard Win32 parts (not even for a WinForms reference
+    # window), so the popup is usually not found: choose the item by its access key instead
     Write-Host "uia: the open menu is not visible to UI Automation; typing Open's access key"
     [void][Win.User]::PostMessageW($hwnd, 0x0100, [IntPtr]0x4F, [IntPtr]0)  # WM_KEYDOWN 'O'
     [void][Win.User]::PostMessageW($hwnd, 0x0102, [IntPtr][int][char]'o', [IntPtr]0)  # WM_CHAR
