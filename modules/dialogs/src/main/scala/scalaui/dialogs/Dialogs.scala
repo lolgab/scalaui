@@ -100,6 +100,7 @@ object Dialogs:
     sb.toString
 
   private def winFile(title: String, extensions: Seq[String], save: Boolean, suggested: String): Option[String] = Zone {
+    scalaui.window.Win32Window.prepareCosmo() // shell extensions raise and catch their own exceptions
     val ofn = alloc[Byte](152)
     var i = 0; while i < 152 do { ofn(i) = 0.toByte; i += 1 }
     val maxFile = 1024
@@ -122,6 +123,7 @@ object Dialogs:
   }
 
   private def winFolder(title: String): Option[String] = Zone {
+    scalaui.window.Win32Window.prepareCosmo()
     val bi = alloc[Byte](64)
     var i = 0; while i < 64 do { bi(i) = 0.toByte; i += 1 }
     (bi + 24).asInstanceOf[Ptr[Ptr[CShort]]](0) = wide(title) // lpszTitle

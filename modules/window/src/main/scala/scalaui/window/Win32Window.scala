@@ -10,6 +10,7 @@ import scala.collection.mutable.ArrayBuffer
 @extern private object CosmoWin:
   def scalaui_cosmo_set_wndproc(f: CFuncPtr4[Ptr[Byte], CUnsignedInt, CUnsignedLongLong, CLongLong, CLongLong]): Unit = extern
   def scalaui_cosmo_wndproc_ptr(): Ptr[Byte] = extern
+  def scalaui_cosmo_filter_exceptions(): Unit = extern
 
 // the native libraries are linked through Os.byOs (WindowsLibs), so Cosmopolitan builds, which import these functions
 // into the executable instead (scalaui_cosmo_win.S), do not ask for them
@@ -495,7 +496,12 @@ object Win32Window:
         0L
       case _ => W.DefWindowProcW(hwnd, msg, wp, lp)
 
+  /** Cosmopolitan builds: lets system DLLs handle the exceptions they raise themselves (see scalaui_cosmo.c). Called
+    * before the first window or dialog. */
+  private[scalaui] def prepareCosmo(): Unit = if Os.isCosmo then CosmoWin.scalaui_cosmo_filter_exceptions()
+
   def apply(title: String, width: Int, height: Int): Win32Window = Zone {
+    prepareCosmo()
     W.SetProcessDPIAware()
     val inst = W.GetModuleHandleW(null)
     if !registered then
