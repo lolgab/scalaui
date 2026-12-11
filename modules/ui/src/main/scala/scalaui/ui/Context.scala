@@ -134,9 +134,14 @@ final class Context(val backend: GpuBackend):
   /** Reports an element to the accessibility tree; elements fully clipped away are skipped. */
   def access(role: scalaui.window.AccessRole, label: String, rect: Rect, value: String = "", checked: Option[Boolean] = None, focused: Boolean = false,
       text: Option[scalaui.window.AccessText] = None): Unit =
+    // a widget reports itself right after its `interact`: keyboard focus comes from there, so screen readers follow Tab
+    val hasFocus = focused || (lastInteractFocused && lastInteract != null && !lastInteract.intersect(rect).isEmpty)
+    lastInteractFocused = false
     val visible = rect.intersect(clips.last)
     if visible.width > 0 && visible.height > 0 then
-      accessNodes += scalaui.window.AccessNode(role, label, rect, value, checked, focused, disabledDepth > 0, text)
+      accessNodes += scalaui.window.AccessNode(role, label, rect, value, checked, hasFocus, disabledDepth > 0, text)
+  private var lastInteract: Rect = null
+  private var lastInteractFocused = false
   /** Edits requested by assistive technologies, keyed by the node index of a text field: new text and/or a selection (anchor, caret).
     * Applied by the field on the next frame (see `Ui.textEdit`). */
   val accessEdits: mutable.HashMap[Int, (Option[String], Option[(Int, Int)])] = mutable.HashMap.empty
@@ -356,6 +361,7 @@ final class Context(val backend: GpuBackend):
     var keyClick = false
     if focusable then
       registerFocus(id)
+      lastInteract = rect; lastInteractFocused = focusId == id
       if focusId == id then
         if keyboardNav then outline(rect.inflate(2.5, 2.5), style.rounding + 2.5, style.accent, 2.0)
         keyClick = input.keys.exists(k => (k.key == scalaui.window.Key.Enter || k.key == scalaui.window.Key.Space) && !k.mods.shortcut)

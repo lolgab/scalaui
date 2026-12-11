@@ -22,6 +22,9 @@ def smoke(frames: Int): Unit =
     AccessNode(AccessRole.CheckBox, "Agree", Rect(20, 140, 140, 165), checked = Some(false)),
     AccessNode(AccessRole.Slider, "Volume", Rect(20, 175, 220, 195), "0.35")))
   step(s"native menus ${win.hasNativeMenus}")
+  // a tray icon with one menu item (Windows, macOS; nothing where there is no tray)
+  val trayIcon = Array.tabulate[Byte](16 * 16 * 4)(i => (i % 4 match { case 0 => 70; case 1 => 90; case 2 => 200; case _ => 255 }).toByte)
+  win.setTray(trayIcon, 16, 16, "scalaui smoke", Seq(MenuEntry.Item("Tray item", 9)))
   val gpu = GpuBackend.create(win)
   step(s"gpu ${gpu.getClass.getSimpleName}")
   val canvas = new Canvas(gpu.whiteTexture)
@@ -40,10 +43,14 @@ def smoke(frames: Int): Unit =
     Thread.sleep(16)
   step(s"frames $f events ${events.size}")
   events.filterNot(_.isInstanceOf[Event.MouseMoved]).take(40).foreach(e => step(s"  $e"))
+  // SCALAUI_SMOKE_CLIPBOARD=0 skips the clipboard (Wayland compositors without a keyboard give no focus to own it)
+  val checkClipboard = !sys.env.get("SCALAUI_SMOKE_CLIPBOARD").contains("0")
   val probe = s"scalaui smoke ${System.nanoTime()}"
-  scalaui.clipboard.Clipboard.setText(probe)
-  val back = scalaui.clipboard.Clipboard.getText()
-  step(s"clipboard ${if back.contains(probe) then "ok" else s"mismatch: $back"}")
+  val back = if checkClipboard then
+    scalaui.clipboard.Clipboard.setText(probe)
+    scalaui.clipboard.Clipboard.getText()
+  else Some(probe)
+  step(s"clipboard ${if !checkClipboard then "skipped" else if back.contains(probe) then "ok" else s"mismatch: $back"}")
   // SCALAUI_SMOKE_DIALOGS=1: a dialog of each kind (they must be answered: the Intel Mac helper's self-test does that)
   if sys.env.contains("SCALAUI_SMOKE_DIALOGS") then
     import scalaui.dialogs.Dialogs
@@ -53,6 +60,7 @@ def smoke(frames: Int): Unit =
     Dialogs.message("Hello", "a message")
     step(s"dialog confirm ${Dialogs.confirm("Sure?", "a question")}")
   gpu.close()
+  win.removeTray()
   win.close()
   step("done")
   if !back.contains(probe) then sys.exit(1)
