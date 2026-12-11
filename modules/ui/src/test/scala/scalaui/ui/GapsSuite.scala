@@ -209,6 +209,20 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
     clickAt(h, short.center)(f)
     assertEquals(got, List("short"))
   }
+  test("accessibility: the widget Tab focuses is the focused node (button, checkbox, slider)") {
+    val h = new Harness
+    val on = Var(false); val level = Var(0.5)
+    def f(ui: Ui): Unit = { ui.button("First"); ui.checkbox(on, "Agree"); ui.slider(level, 0.0, 1.0, "Level") }
+    def focused = h.ctx.accessNodes.filter(_.focused).map(_.label).toList
+    h.frame(f)
+    assertEquals(focused, Nil)
+    h.key(Key.Tab); h.frame(f); h.frame(f)
+    assertEquals(focused, List("First"))
+    h.key(Key.Tab); h.frame(f); h.frame(f)
+    assertEquals(focused, List("Agree"))
+    h.key(Key.Tab); h.frame(f); h.frame(f)
+    assertEquals(focused, List("Level"))
+  }
   test("richLinks: Tab focuses links in order and Enter activates") {
     val h = new Harness
     var got = List.empty[String]
