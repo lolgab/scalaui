@@ -246,7 +246,8 @@ static HRESULT STDMETHODCALLTYPE propertyValue(Iface *f, int prop, VARIANT *v) {
         case 30012: variantStr(v, f->node == 0 ? WS("ScalauiWindow") : WS("ScalauiWidget")); break;                           // ClassName
         case 30016: case 30017: variantBool(v, 1); break;                                                               // IsControlElement/IsContentElement
         case 30024: variantStr(v, WS("scalaui")); break;                                                                   // FrameworkId
-        case 30020: if (f->node == 0) variantInt(v, (int)(INT_PTR)f->state->hwnd); break;                               // NativeWindowHandle
+        // NativeWindowHandle (30020) comes from the host provider: reported here as well, it made UI Automation show the
+        // root as a second window nested in the first, whose siblings were the desktop's windows
         default: break;
     }
     unlock();
