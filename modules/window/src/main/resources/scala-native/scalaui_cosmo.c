@@ -111,6 +111,12 @@ static int scalaui_image_range(int64_t module, char **lo, char **hi) {
     return 1;
 }
 
+static void (__attribute__((ms_abi)) *scalaui_debug_string)(const char *);
+static void (__attribute__((ms_abi)) *scalaui_switch_fiber)(void *);
+static void *scalaui_main_fiber;
+static __attribute__((ms_abi)) uint32_t scalaui_selftest_thread(void *arg) { (void)arg; scalaui_debug_string("scalaui"); return 0; }
+static __attribute__((ms_abi)) void scalaui_selftest_fiber(void *arg) { (void)arg; scalaui_debug_string("scalaui"); scalaui_switch_fiber(scalaui_main_fiber); }
+
 // Called by Win32Window before it opens a window (once), on the thread that runs the UI: after the constructors, as
 // Cosmopolitan installs __sig_crash from one of them.
 void scalaui_cosmo_filter_exceptions(void) {
@@ -182,8 +188,23 @@ void scalaui_cosmo_filter_exceptions(void) {
         int (__attribute__((ms_abi)) *badRead)(const void *, size_t) = GetProcAddress(k32, "IsBadReadPtr");
         void (__attribute__((ms_abi)) *debugString)(const char *) = GetProcAddress(k32, "OutputDebugStringA");
         fprintf(stderr, "scalaui: exception filter: self-test IsBadReadPtr(NULL) = %d\n", badRead(NULL, 1));
+        scalaui_debug_string = debugString;
+        // on a thread of Windows' own
+        void *(__attribute__((ms_abi)) *newThread)(void *, size_t, void *, void *, uint32_t, uint32_t *) = GetProcAddress(k32, "CreateThread");
+        uint32_t (__attribute__((ms_abi)) *wait)(void *, uint32_t) = GetProcAddress(k32, "WaitForSingleObject");
+        wait(newThread(NULL, 0, (void *)scalaui_selftest_thread, NULL, 0, NULL), 0xffffffff);
+        fprintf(stderr, "scalaui: exception filter: self-test OutputDebugString on a Windows thread returned\n");
+        // on a fiber (a stack Windows allocated, on this thread)
+        void *(__attribute__((ms_abi)) *toFiber)(void *) = GetProcAddress(k32, "ConvertThreadToFiber");
+        void *(__attribute__((ms_abi)) *newFiber)(size_t, void *, void *) = GetProcAddress(k32, "CreateFiber");
+        scalaui_switch_fiber = GetProcAddress(k32, "SwitchToFiber");
+        int (__attribute__((ms_abi)) *toThread)(void) = GetProcAddress(k32, "ConvertFiberToThread");
+        scalaui_main_fiber = toFiber(NULL);
+        scalaui_switch_fiber(newFiber(0, (void *)scalaui_selftest_fiber, NULL));
+        toThread();
+        fprintf(stderr, "scalaui: exception filter: self-test OutputDebugString on a fiber returned\n");
         debugString("scalaui");
-        fprintf(stderr, "scalaui: exception filter: self-test OutputDebugString returned\n");
+        fprintf(stderr, "scalaui: exception filter: self-test OutputDebugString on this stack returned\n");
     }
 }
 #else
