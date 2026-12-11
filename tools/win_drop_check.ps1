@@ -1,6 +1,6 @@
 # Checks that a file dragged onto a scalaui window on Windows arrives as Event.FilesDropped: runs `<exe> smoke 900`, opens
-# a WinForms drag source in a second process (an OLE DoDragDrop of C:\Windows\win.ini on mouse down) and drags with the
-# mouse from it onto the smoke window. For a CI runner (it moves the real mouse).
+# a WinForms drag source (an OLE DoDragDrop of C:\Windows\win.ini on mouse down) and drags with the mouse from it onto
+# the smoke window. For a CI runner (it moves the real mouse).
 #
 #   powershell -File tools/win_drop_check.ps1 .\scalaui-demo.com
 param([Parameter(Mandatory = $true)][string]$Exe)
@@ -11,6 +11,7 @@ Add-Type -Namespace Win -Name Mouse -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
 '@
 function FindWindowNamed([string]$name) {
     for ($i = 0; $i -lt 60; $i++) {
@@ -41,16 +42,19 @@ $f.Add_MouseDown({
 [System.Windows.Forms.Application]::Run($f)
 '@
 Remove-Item (Join-Path $env:TEMP "drag-result.txt") -ErrorAction SilentlyContinue
-$script = Join-Path $env:TEMP "drag-source.ps1"
-Set-Content -Path $script -Value $source
 
 $log = "drop-smoke.txt"
 $p = Start-Process -FilePath $Exe -ArgumentList "smoke", "900" -PassThru -NoNewWindow -RedirectStandardOutput $log
 $null = $p.Handle
 $target = FindWindowNamed "scalaui smoke"
-$src = Start-Process powershell -ArgumentList "-NoProfile", "-STA", "-File", $script -PassThru -WindowStyle Hidden
+# the drag source runs in this process, on a thread of its own (OLE drag and drop needs STA and a message loop); a
+# second PowerShell process would open a console window over the target
+$rs = [runspacefactory]::CreateRunspace(); $rs.ApartmentState = "STA"; $rs.Open()
+$ps = [powershell]::Create(); $ps.Runspace = $rs
+[void]$ps.AddScript($source)
+$running = $ps.BeginInvoke()
 $from = FindWindowNamed "drag source"
-if (-not $target -or -not $from) { Write-Host "drop: FAIL windows not found (target $([bool]$target), source $([bool]$from))"; $p.Kill(); $src.Kill(); exit 1 }
+if (-not $target -or -not $from) { Write-Host "drop: FAIL windows not found (target $([bool]$target), source $([bool]$from))"; $p.Kill(); exit 1 }
 # nothing may cover the drop point (consoles of this job do otherwise): the target goes on top
 [void][Win.Mouse]::SetWindowPos([IntPtr]$target.Current.NativeWindowHandle, [IntPtr](-1), 0, 0, 0, 0, 3) # HWND_TOPMOST, NOMOVE|NOSIZE
 Start-Sleep -Milliseconds 300
@@ -74,7 +78,7 @@ $bmp = New-Object System.Drawing.Bitmap $r.Width, $r.Height
 $bmp.Save("shot-drop.png")
 [Win.Mouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero) # LEFTUP: drop
 Start-Sleep -Milliseconds 500
-$src.Kill()
+[void][Win.Mouse]::PostMessageW([IntPtr]$from.Current.NativeWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) # WM_CLOSE
 $p.WaitForExit()
 $out = Get-Content $log
 $result = Join-Path $env:TEMP "drag-result.txt"
