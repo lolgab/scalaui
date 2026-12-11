@@ -64,8 +64,10 @@ Start-Sleep -Seconds 1
 $p.WaitForExit()
 $out = Get-Content -Encoding UTF8 $log
 $out | Select-String "Composition|TextInput|KeyDown\(Other|smoke: done" | Select-Object -First 20 | ForEach-Object { Write-Host "ime: $_" }
-$kana = $out | Select-String "Composition\([぀-ヿ一-鿿]"
-$committed = $out | Select-String "TextInput\(.*[぀-ヿ一-鿿]"
+# kana and kanji ranges, built from code points (this file stays ASCII: Windows PowerShell reads it as ANSI)
+$cjk = "[" + [char]0x3040 + "-" + [char]0x30ff + [char]0x4e00 + "-" + [char]0x9fff + "]"
+$kana = $out | Select-String ("Composition\(" + $cjk)
+$committed = $out | Select-String ("TextInput\(.*" + $cjk)
 if (-not $kana) { Write-Host "ime: FAIL no composition with kana"; exit 1 }
 if (-not $committed) { Write-Host "ime: FAIL no committed Japanese text"; exit 1 }
 Write-Host "ime: ok"
