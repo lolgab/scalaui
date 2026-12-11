@@ -130,6 +130,12 @@ jobs:
           else cp "$d/scalaui-examples" "dist/scalaui-examples-$os"; fi
           ls -l dist
 
+      # a UI Automation client (what screen readers use) reads and drives the example's accessibility tree
+      - name: UI Automation (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: tools/uia_check.ps1 (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
+
       - uses: actions/upload-artifact@v4
         with:
           name: scalaui-examples-${{ matrix.os }}
@@ -212,6 +218,13 @@ jobs:
             $want = @{ d3d12 = "D3D12Backend"; d3d11 = "D3D11Backend"; vulkan = "" }[$b]
             if ($want -and -not (Select-String -Quiet -Path "smoke-$b.txt" -Pattern "smoke: gpu $want")) { echo "$b not used"; exit 1 }
           }
+      - uses: actions/checkout@v4
+        if: runner.os == 'Windows'
+        with: { path: src, sparse-checkout: tools }
+      - name: UI Automation (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: src/tools/uia_check.ps1 .\scalaui-demo.com
       - name: Screenshots (Windows)
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v4
