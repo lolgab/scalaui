@@ -199,7 +199,7 @@ jobs:
           $out = .\scalaui-demo.com smoke 60 | Out-String
           $code = $LASTEXITCODE
           Write-Host $out
-          if ($code -ne 0) { exit $code }
+          if ($code -ne 0) { Write-Host ("smoke exit code: 0x{0:x8}" -f $code); exit 1 }
           # the runner has no GPU: Direct3D runs on WARP; a software fallback means the COM calls failed
           if ($out -match "smoke: gpu SoftwareBackend") { echo "default backend fell back to software"; exit 1 }
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
