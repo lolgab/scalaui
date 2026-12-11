@@ -22,3 +22,12 @@ class AccessTextSuite extends scalaui.testkit.LoggedSuite:
     assertEquals(AtSpi.cpLen(t), 3)
     assertEquals(AtSpi.cpOffset(t, 3), 2)
   }
+
+  test("Win32 menu titles: the first letter or digit is the access key, a literal & is doubled") {
+    assertEquals(Shortcut.win32MenuText("File"), "&File")
+    assertEquals(Shortcut.win32MenuText("Save & Quit"), "&Save && Quit")
+    assertEquals(Shortcut.win32MenuText("...Recent"), "...&Recent")
+    assertEquals(Shortcut.win32MenuText("&"), "&&")
+    assertEquals(Shortcut.win32MenuText(""), "")
+  }
+

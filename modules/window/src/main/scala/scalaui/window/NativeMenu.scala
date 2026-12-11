@@ -13,6 +13,13 @@ enum MenuEntry:
 final case class Shortcut(shift: Boolean, control: Boolean, alt: Boolean, command: Boolean, key: String)
 
 object Shortcut:
+  /** A menu title as Win32 menus take it: `&` doubled (it marks the access key), and the first letter or digit made the
+    * access key, so Alt+F opens "File" and typing a letter in an open menu picks an item, as in other Windows programs. */
+  private[window] def win32MenuText(title: String): String =
+    val escaped = title.replace("&", "&&")
+    val i = escaped.indexWhere(_.isLetterOrDigit)
+    if i < 0 then escaped else escaped.substring(0, i) + "&" + escaped.substring(i)
+
   def parse(s: String, isMac: Boolean): Option[Shortcut] =
     val parts = s.split('+').map(_.trim.toLowerCase).filter(_.nonEmpty)
     if parts.isEmpty then None
