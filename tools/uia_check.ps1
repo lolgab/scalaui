@@ -80,19 +80,27 @@ $range = $slider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]
 if ([math]::Abs($range.Current.Value - 0.35) -gt 1e-6 -or $range.Current.Maximum -ne 1) { Fail "slider value $($range.Current.Value) of $($range.Current.Maximum)" }
 Write-Host "uia: slider 0.35 of 1"
 
-# the native menu bar the way a keyboard user reaches it: Alt+F opens File, and UI Automation (the system's menu proxy)
-# finds Open in the popup and invokes it (MenuAction 7)
-Add-Type -AssemblyName System.Windows.Forms, Microsoft.VisualBasic
-[Microsoft.VisualBasic.Interaction]::AppActivate($p.Id)
-Start-Sleep -Milliseconds 300
-[System.Windows.Forms.SendKeys]::SendWait("%f")
+# the native menu bar the way a keyboard user reaches it: Alt+F becomes WM_SYSCOMMAND(SC_KEYMENU, 'f'), which opens the
+# menu whose access key is F. It is posted to the window directly (a CI runner's console keeps the keyboard focus), then
+# UI Automation (the system's menu proxy) finds Open in the popup and invokes it (MenuAction 7).
+Add-Type -Namespace Win -Name User -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);'
+$hwnd = [IntPtr]$win.Current.NativeWindowHandle
+[void][Win.User]::PostMessageW($hwnd, 0x0112, [IntPtr]0xF100, [IntPtr][int][char]'f')
 $open = $null
 for ($i = 0; $i -lt 25 -and -not $open; $i++) {
     Start-Sleep -Milliseconds 200
     $items = $A::RootElement.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)))
     $open = $items | Where-Object { $_.Current.Name -like "Open*" } | Select-Object -First 1
 }
-if (-not $open) { Fail "menu item 'Open' not found after Alt+F" }
+if (-not $open) {
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+    [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($s.Location, [System.Drawing.Point]::Empty, $s.Size)
+    $bmp.Save("shot-menu.png")
+    $items | ForEach-Object { Write-Host "uia: menu item '$($_.Current.Name)'" }
+}
+if (-not $open) { Fail "menu item 'Open' not found after SC_KEYMENU 'f' (screenshot: shot-menu.png)" }
 $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 Write-Host "uia: chose File > Open"
 
