@@ -3,13 +3,20 @@ package scalaui.gpu
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
 import scala.scalanative.libc.string
-import scalaui.window.{DynLib, Window}
+import scalaui.window.{DynLib, Os, Window}
 
 /** Minimal COM helpers: every interface pointer starts with a pointer to its vtable of function pointers. */
 private[gpu] object Com:
+  /** Method `index` of `obj`, callable as a C function of this program. A Cosmopolitan build speaks the System V calling
+    * convention on Windows too, so it calls COM methods through `DynLib.foreign` trampolines (one per method, kept). */
   def method(obj: Ptr[Byte], index: Int): Ptr[Byte] =
     val vtable = !(obj.asInstanceOf[Ptr[Ptr[Ptr[Byte]]]])
-    vtable(index)
+    if Os.isCosmo then tramp(vtable(index)) else vtable(index)
+
+  private val tramps = scala.collection.mutable.LongMap.empty[Ptr[Byte]]
+  private def tramp(fn: Ptr[Byte]): Ptr[Byte] = tramps.synchronized {
+    tramps.getOrElseUpdate(fn.toLong, DynLib.foreign(fn))
+  }
   def release(obj: Ptr[Byte]): Unit = if obj != null then CFuncPtr.fromPtr[CFuncPtr1[Ptr[Byte], CInt]](method(obj, 2)).apply(obj)
 
 /** Direct3D 11 implementation of [[GpuBackend]] for Windows: a flip-less DXGI swap chain on the window's HWND, the same
@@ -265,7 +272,7 @@ float4 ps_main(VOut i) : SV_Target { return i.col * tex.Sample(smp, i.uv); }
 
   /** A D3D11 backend for `window`'s HWND, or None when D3D11 is unavailable (not Windows, or no usable driver). */
   def create(window: Window): Option[D3D11Backend] =
-    if !scala.scalanative.meta.LinktimeInfo.isWindows then None
+    if !Os.runsOnWindows then None
     else
       try
         val b = new D3D11Backend(window)

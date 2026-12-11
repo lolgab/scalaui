@@ -3,7 +3,7 @@ package scalaui.gpu
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
 import scala.scalanative.libc.{stdlib, string}
-import scalaui.window.{DynLib, Window}
+import scalaui.window.{DynLib, Os, Window}
 
 /** Direct3D 12 implementation of [[GpuBackend]] for Windows: a flip-model DXGI swap chain on the window's HWND, one root
   * signature (4 root constants for the viewport size, a one-SRV descriptor table and a static linear sampler) and one
@@ -384,7 +384,7 @@ object D3D12Backend:
 
   /** True when `d3d12.dll` and `dxgi.dll` can be loaded (Windows with a D3D12 runtime, or Wine with vkd3d). */
   def available: Boolean =
-    if !scala.scalanative.meta.LinktimeInfo.isWindows then false
+    if !Os.runsOnWindows then false
     else DynLib.open("d3d12.dll") != null && DynLib.open("dxgi.dll") != null
 
   /** A D3D12 backend for `window`'s HWND, or None when D3D12 is unavailable (not Windows, or no usable driver). */
