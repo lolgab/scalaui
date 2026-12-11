@@ -34,8 +34,8 @@ object Platform:
       s"lp$dest -n ${copies.max(1)} ${posixQuote(file)} >/dev/null 2>&1"
 
   /** Prints a document file. Returns whether the print command was accepted (not whether paper came out). */
-  def print(file: String, printer: Option[String] = None, copies: Int = 1): Boolean =
-    Zone { Libc.system(toCString(printCommand(file, printer, copies, Os.runsOnWindows))) == 0 }
+  def print(file: java.nio.file.Path, printer: Option[String] = None, copies: Int = 1): Boolean =
+    Zone { Libc.system(toCString(printCommand(file.toString, printer, copies, Os.runsOnWindows))) == 0 }
 
   /** Names of the installed printers (CUPS on macOS and Linux; empty on Windows and when none are configured). */
   def printers(): Seq[String] =

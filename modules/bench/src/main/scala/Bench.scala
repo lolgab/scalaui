@@ -126,16 +126,21 @@ object Bench:
     time("webp.lossless encode 1280x720", 3) { () => hb(WebpEncoder.encode(img)) }
     if filters.contains("rt-debug") then
       def tryRt(name: String, im: Image): Unit =
-        val r = scala.util.Try(Webp.decode(WebpEncoder.encode(im)))
-        println(s"$name: " + (r match { case scala.util.Success(d) => if java.util.Arrays.equals(d.rgba, im.rgba) then "ok" else "MISMATCH"; case scala.util.Failure(e) => "FAIL " + e.getMessage }))
+        val result =
+          try if java.util.Arrays.equals(Webp.decode(WebpEncoder.encode(im)).rgba, im.rgba) then "ok" else "MISMATCH"
+          catch case e: Exception => "FAIL " + e.getMessage
+        println(s"$name: $result")
       for (w0, h0) <- Seq((1, 1), (4, 4), (16, 16), (64, 64), (200, 100), (1280, 720)) do tryRt(s"synth ${w0}x$h0", synthImage(w0, h0))
       val rnd = new scala.util.Random(1)
       tryRt("noise 64x64", Image(64, 64, Array.tabulate(64 * 64 * 4)(i => if i % 4 == 3 then -1 else rnd.nextInt(256).toByte)))
       tryRt("flat 64x64", Image(64, 64, Array.tabulate(64 * 64 * 4)(i => if i % 4 == 3 then -1 else 7)))
     time("webp.lossless roundtrip 1280x720", 1) { () =>
-      scala.util.Try(Webp.decode(WebpEncoder.encode(img))) match
-        case scala.util.Success(dec) => if !java.util.Arrays.equals(dec.rgba, img.rgba) then println("  ROUNDTRIP MISMATCH"); hb(dec.rgba)
-        case scala.util.Failure(e) => println("  ROUNDTRIP FAILED: " + e.getMessage); 0 }
+      try
+        val dec = Webp.decode(WebpEncoder.encode(img))
+        if !java.util.Arrays.equals(dec.rgba, img.rgba) then println("  ROUNDTRIP MISMATCH")
+        hb(dec.rgba)
+      catch case e: Exception => println("  ROUNDTRIP FAILED: " + e.getMessage); 0
+    }
     val webpDir = new java.io.File("modules/codecs/src/test/resources/webp")
     val lossyFiles = Option(webpDir.listFiles()).toSeq.flatten.filter(f => f.getName.endsWith(".webp") && f.getName.contains("lossy")).sortBy(_.length)
     lossyFiles.lastOption.foreach { f =>

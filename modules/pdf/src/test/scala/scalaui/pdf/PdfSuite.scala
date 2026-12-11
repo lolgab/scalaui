@@ -207,7 +207,7 @@ class PdfSuite extends scalaui.testkit.LoggedSuite:
       p.drawText("日本語", cff, 20, 10, 220, Color.Black)
       p.drawText("", sans, 14, 10, 250, Color.Black)
       p.withOpacity(0.5, 0.5)(c => c.fillRect(Rect(150, 10, 290, 100), Color.rgb8(0, 150, 0)))
-      p.link(Rect(10, 120, 100, 140), "https://example.com/", Some("alt"))
+      p.link(Rect(10, 120, 100, 140), "https://example.com/", "alt")
       p.drawImage(doc.addJpeg(Files.readAllBytes(Paths.get("modules/pdf/src/test/resources/cmyk.jpg"))), Rect(200, 120, 260, 180)) // DeviceCMYK
     }
     doc.addPage(100, 100) { _ => }

@@ -7,7 +7,7 @@ import scalaui.raster.Pixmap
 class ColorFontSuite extends scalaui.testkit.LoggedSuite:
   private def face(n: String) = FontFace(Files.readAllBytes(Paths.get("modules/font/src/test/resources/color").resolve(n)))
   private def render(svg: String, fonts: FontFamily*): Pixmap =
-    SvgDocument.parse(svg, SvgOptions(fonts = fonts, systemFonts = false)).render(200, 100, Some(scalaui.color.Color.White))
+    SvgDocument.parse(svg, SvgOptions(fonts = fonts, systemFonts = false)).render(200, 100, scalaui.color.Color.White)
   private def colorful(p: Pixmap): Int =
     (0 until p.width * p.height).count { i =>
       val r = p.data(i * 4); val g = p.data(i * 4 + 1); val b = p.data(i * 4 + 2)
