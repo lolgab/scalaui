@@ -142,6 +142,15 @@ jobs:
         shell: powershell
         run: tools/uia_check.ps1 (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
 
+      # the system theme switch and a file dragged in from another process (OLE drag and drop, the real mouse)
+      - name: Theme and file drop (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $exe = (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
+          tools/win_theme_check.ps1 $exe; if ($LASTEXITCODE -ne 0) { exit 1 }
+          tools/win_drop_check.ps1 $exe; if ($LASTEXITCODE -ne 0) { exit 1 }
+
       # the native menu as the native UI Automation client (with Windows' own Win32 proxies) sees it
       - name: UI Automation menu probe (Windows)
         if: always() && runner.os == 'Windows'
@@ -258,6 +267,12 @@ jobs:
         if: always() && runner.os == 'Windows'
         shell: powershell
         run: src/tools/uia_check.ps1 .\scalaui-demo.com
+      - name: Theme and file drop (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          src/tools/win_theme_check.ps1 .\scalaui-demo.com; if ($LASTEXITCODE -ne 0) { exit 1 }
+          src/tools/win_drop_check.ps1 .\scalaui-demo.com; if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Screenshots (Windows)
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v4
