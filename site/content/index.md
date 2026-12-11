@@ -16,7 +16,7 @@ description: scalaui is a cross-platform desktop application toolkit for Scala N
 <a class="btn" href="widgets.html">Widget reference</a>
 </div>
 </div>
-<img src="assets/gallery.png" alt="Screenshot of the scalaui widget gallery">
+<img src="assets/gallery.png" alt="A dashboard built with scalaui's stock widgets and default dark style: sidebar, toolbar, key figures, chart and table">
 </section>
 <div class="home-body">
 

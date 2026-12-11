@@ -12,6 +12,10 @@ extension (ui: Ui)
   /** A full-width tool strip `height` tall; `body` lays widgets out left to right, vertically centered on 28-point controls. */
   def toolbar(height: Double = 40)(body: Ui => Unit): Unit =
     val ctx = ui.ctx; val st = ui.style
+    // first thing at the top of the window (also beside a side panel, whose remaining region starts a little lower):
+    // flush with the window's top edge, over the margin
+    val atWindowTop = ui.cursorPoint.y <= ui.region.y0 + 0.5 && ui.region.y0 <= ctx.padY + 10.5
+    if atWindowTop then ui.space(-ui.cursorPoint.y)
     val r = ui.allocate(ui.region.x1 - ui.region.x0 + ctx.padX * 2, height).translate(Vec2(-ctx.padX, 0))
     ctx.canvas.fillRect(r, st.chrome)
     ctx.canvas.fillRect(Rect(r.x0, r.y1 - 1, r.x1, r.y1), st.border)
@@ -242,6 +246,17 @@ extension (ui: Ui)
     ctx.box(rect, 4, st.widget, st.border)
     ctx.paintText(l, Point(rect.x0 + 5, rect.y0 + 2), st.textWeak)
     Response(rect)
+
+  /** A key figure for dashboards: a caption, the value in large type and an optional change shown as a green or red
+    * badge (`positive`), framed like a [[card]]. */
+  def metric(label: String, value: String, delta: String = "", positive: Boolean = true): Unit =
+    ui.card() { c =>
+      c.label(label, Some(c.style.textWeak))
+      c.horizontal { row =>
+        row.label(value, Some(c.style.textStrong), size = Some(c.style.headingSize * 1.45), weight = Weight.SemiBold, tracking = -0.02)
+        if delta.nonEmpty then row.badge(delta, Some(if positive then c.style.success else c.style.danger))
+      }
+    }
 
   /** A framed panel with an optional title, sized from the previous frame. */
   def card(title: String = "")(body: Ui => Unit): Unit =

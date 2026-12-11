@@ -69,6 +69,39 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
     val u = c.usedRect
     if vertical then { cursor = Point(region.x0, u.y1 + spacing.y); maxX = math.max(maxX, u.x1); maxY = math.max(maxY, u.y1) }
 
+  /** Splits the remaining width into `count` equal columns `gap` apart and lays each out top to bottom; `body` gets the
+    * columns in order. Takes the height of the tallest. */
+  def columns(count: Int, gap: Double = style.itemSpacing.x * 2)(body: IndexedSeq[Ui] => Unit): Unit =
+    columns(Seq.fill(count)(1.0), gap)(body)
+
+  /** Columns whose widths are proportional to `weights` (e.g. `Seq(2, 1)`: two thirds and one third). */
+  def columns(weights: Seq[Double], gap: Double)(body: IndexedSeq[Ui] => Unit): Unit =
+    val total = weights.sum
+    val free = availableWidth - gap * (weights.length - 1)
+    var x = cursor.x
+    val cols = weights.toIndexedSeq.map { w =>
+      val cw = free * w / total
+      val c = child(Rect(x, cursor.y, x + cw, region.y1), true)
+      x += cw + gap
+      c
+    }
+    body(cols)
+    val bottom = cols.map(_.usedRect.y1).maxOption.getOrElse(cursor.y)
+    allocate(x - gap - cursor.x, math.max(0, bottom - cursor.y))
+
+  /** Lays `body` out left to right against the right edge of the remaining space (toolbar actions, totals in a row).
+    * Its width is measured on the previous frame, like [[group]]. */
+  def trailing(body: Ui => Unit): Unit =
+    val id = nextId()
+    val w = ctx.lastSizes.getOrElse(id, Size(0, 0)).width
+    val x0 = math.max(if vertical then region.x0 else cursor.x, region.x1 - w)
+    val c = child(Rect(x0, cursor.y, region.x1, region.y1), false)
+    body(c)
+    val u = c.usedRect
+    ctx.lastSizes(id) = Size(u.width, u.height)
+    if vertical then allocate(region.x1 - region.x0, math.max(c.rowExtent, u.height))
+    else { cursor = Point(region.x1, cursor.y); rowExtent = math.max(rowExtent, math.max(c.rowExtent, u.height)); maxX = math.max(maxX, u.x1) }
+
   def space(amount: Double): Unit = if vertical then cursor = Point(cursor.x, cursor.y + amount) else cursor = Point(cursor.x + amount, cursor.y)
 
   /** Fills the remaining width/height region split: draws a top panel of `height` and continues below it. */
@@ -406,14 +439,15 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
     ctx.access(scalaui.window.AccessRole.Slider, label, rect, value = f"${value.value}%.2f")
     r
 
-  def progressBar(fraction: Double, width: Double = 200): Unit =
+  /** A horizontal bar filled to `fraction` (0..1), with the percentage on its right unless `showText` is false. */
+  def progressBar(fraction: Double, width: Double = 200, showText: Boolean = true): Unit =
     val l = ctx.layout(f"${fraction * 100}%.0f%%", style.fontSize - 1, weight = Weight.Medium)
     val rect = allocate(width, math.max(l.height, 8))
-    val bar = Rect(rect.x0, rect.center.y - 4, rect.x1 - l.width - 10, rect.center.y + 4)
+    val bar = Rect(rect.x0, rect.center.y - 4, if showText then rect.x1 - l.width - 10 else rect.x1, rect.center.y + 4)
     ctx.canvas.fillRoundedRect(bar, 4, style.borderStrong.withAlpha(if style.dark then 0.6f else 0.55f))
     val w = bar.width * fraction.max(0).min(1)
     if w > 1 then ctx.canvas.fillRoundedRect(Rect(bar.x0, bar.y0, bar.x0 + math.max(w, 8), bar.y1), 4, style.accent)
-    ctx.paintText(l, Point(rect.x1 - l.width, rect.y0 + (rect.height - l.height) / 2), style.textWeak)
+    if showText then ctx.paintText(l, Point(rect.x1 - l.width, rect.y0 + (rect.height - l.height) / 2), style.textWeak)
     ctx.access(scalaui.window.AccessRole.ProgressBar, "", rect, value = f"${fraction * 100}%.0f%%")
 
   // --- collapsing / combo ---

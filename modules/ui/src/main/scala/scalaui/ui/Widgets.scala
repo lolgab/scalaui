@@ -188,7 +188,8 @@ extension (ui: Ui)
       if x1 - x0 < 1e-12 then { x0 -= 1; x1 += 1 }
       if y1 - y0 < 1e-12 then { y0 -= 1; y1 += 1 }
       val px = (x1 - x0) * 0.04; val py = (y1 - y0) * 0.06
-      Rect(x0 - px, y0 - py, x1 + px, y1 + py)
+      val legendRoom = if series.length > 1 then (y1 - y0) * 0.16 else 0.0 // the legend sits top right: keep data below it
+      Rect(x0 - px, y0 - py, x1 + px, y1 + py + legendRoom)
     var view = state.view.getOrElse(auto)
     val marginL = 46.0; val marginB = if xLabel.nonEmpty then 38.0 else 24.0; val marginT = 8.0; val marginR = 10.0
     val area = Rect(rect.x0 + marginL, rect.y0 + marginT, rect.x1 - marginR, rect.y1 - marginB)
