@@ -707,7 +707,7 @@ App.run("menus", menuBar = menus) { ui =>
 }
 ```
 
-`App.run(menuBar = ...)` installs the menus as the native menu bar on macOS (global menu bar with a standard application menu) and Windows (window menu), and draws them at the top of the window elsewhere. A `MenuItem`'s action runs when it is chosen; a `Menu` nested in another is a submenu. Shortcuts are written like `"mod+shift+s"` (`mod` is Cmd on macOS and Ctrl elsewhere); native menus handle them, the drawn bar shows them next to the item. `enabled` and `checked` are by-name and re-read every frame: `checked = dark.value` keeps the check mark in step with `dark`, and native menus are refreshed when any of them changes. Underneath, `App.run` translates them to the window module's `MenuEntry` (see [window](modules/window.md)).
+`App.run(menuBar = ...)` installs the menus as the native menu bar on macOS (global menu bar with a standard application menu) and Windows (window menu), and draws them at the top of the window elsewhere. A `MenuItem`'s action runs when it is chosen; a `Menu` nested in another is a submenu. Shortcuts are written like `"mod+shift+s"` (`mod` is Cmd on macOS and Ctrl elsewhere); they work with native and drawn menus alike (enabled items only), and are shown as the OS writes them (`⇧⌘S` on macOS, `Ctrl+Shift+S` elsewhere). `enabled` and `checked` are by-name and re-read every frame: `checked = dark.value` keeps the check mark in step with `dark`, and native menus are refreshed when any of them changes. Underneath, `App.run` translates them to the window module's `MenuEntry` (see [window](modules/window.md)).
 
 ### contextMenu and popup
 
