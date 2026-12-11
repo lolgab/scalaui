@@ -95,6 +95,25 @@ class PlatformInputSuite extends scalaui.testkit.LoggedSuite:
     assert(nodes.last.disabled && !nodes.head.disabled)
   }
 
+  test("drawn menu shortcuts match key presses and read like the OS writes them") {
+    def down(chars: String, mods: Modifiers, key: Key = Key.Other(0)) = new Event.KeyDown(key, "", chars, mods, false)
+    var saved = 0; var quit = 0
+    val off = Var(false)
+    val menus = Seq(Menu("File")(MenuItem("Save", "mod+s")(saved += 1), Menu("More")(MenuItem("Quit", "mod+shift+q", enabled = !off.value)(quit += 1))))
+    MenuShortcuts.find(menus, down("s", Modifiers(control = true)), isMac = false).foreach(_.action())
+    assertEquals(saved, 1)
+    assert(MenuShortcuts.find(menus, down("s", Modifiers(command = true)), isMac = false).isEmpty, "mod is Ctrl off macOS")
+    assert(MenuShortcuts.find(menus, down("s", Modifiers(command = true)), isMac = true).isDefined)
+    assert(MenuShortcuts.find(menus, down("s", Modifiers()), isMac = false).isEmpty)
+    assert(MenuShortcuts.find(menus, down("q", Modifiers(control = true, shift = true)), isMac = false).isDefined, "submenus are searched")
+    off.value = true
+    assert(MenuShortcuts.find(menus, down("q", Modifiers(control = true, shift = true)), isMac = false).isEmpty, "disabled items do not fire")
+    assert(MenuShortcuts.matches("ctrl+enter", down("", Modifiers(control = true), Key.Enter), isMac = false))
+    assertEquals(MenuShortcuts.label("mod+shift+s", isMac = false), "Ctrl+Shift+S")
+    assertEquals(MenuShortcuts.label("mod+shift+s", isMac = true), "⇧⌘S")
+    assertEquals(MenuShortcuts.label("alt+enter", isMac = false), "Alt+Enter")
+  }
+
   test("menu item enabled and checked follow the values they are built from") {
     val dark = Var(false); val canSave = Var(true)
     val item = MenuItem("Dark", enabled = canSave.value, checked = dark.value)(dark.update(!_))

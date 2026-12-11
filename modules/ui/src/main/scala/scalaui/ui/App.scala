@@ -121,6 +121,10 @@ object App:
         case Event.UrlOpened(url) =>
           onUrlOpened(url)
           dirty = math.max(dirty, 1) // the callback likely changed state `frame` should now reflect
+        case e: Event.KeyDown if !ctx.nativeMenus && MenuShortcuts.find(menuBar, e, scalaui.window.Os.runsOnMac).isDefined =>
+          // drawn menus: their shortcuts run the item and the key goes no further (native menus bind them themselves)
+          MenuShortcuts.find(menuBar, e, scalaui.window.Os.runsOnMac).foreach(_.action())
+          dirty = math.max(dirty, 1)
         case e => ctx.input.handle(e); dirty = math.max(dirty, 1)
       }
       if pendingRelease.isDefined && !ctx.input.pressed then

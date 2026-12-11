@@ -55,7 +55,7 @@ extension (ui: Ui)
       case m: Menu => u.menu(m.title)(items(_, m.entries))
       case i: MenuItem =>
         val label = if i.checked then "✓ " + i.title else i.title
-        u.disabled(!i.enabled) { d => if d.menuItem(label, i.shortcut.split('+').map(_.capitalize).mkString("+")).clicked then i.action() }
+        u.disabled(!i.enabled) { d => if d.menuItem(label, MenuShortcuts.label(i.shortcut, scalaui.window.Os.runsOnMac)).clicked then i.action() }
     }
     ui.menuBar(bar => menus.foreach(m => bar.menu(m.title)(items(_, m.entries))))
 
