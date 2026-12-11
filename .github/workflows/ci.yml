@@ -207,6 +207,7 @@ jobs:
             $env:SCALAUI_BACKEND = $b
             # a longer run, with a screenshot of the runner's screen while it draws
             $p = Start-Process -FilePath .\scalaui-demo.com -ArgumentList "smoke", "300" -PassThru -NoNewWindow -RedirectStandardOutput "smoke-$b.txt"
+            $null = $p.Handle
             Start-Sleep -Seconds 3
             $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
             $bmp = New-Object System.Drawing.Bitmap $r.Width, $r.Height

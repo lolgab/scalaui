@@ -17,6 +17,7 @@ function Fail([string]$why) { Write-Host "uia: FAIL $why"; if ($p -and -not $p.H
 
 $log = "uia-smoke.txt"
 $p = Start-Process -FilePath $Exe -ArgumentList "smoke", "$Frames" -PassThru -NoNewWindow -RedirectStandardOutput $log
+$null = $p.Handle # (Windows PowerShell reports no ExitCode unless the handle was taken while running)
 $win = $null
 for ($i = 0; $i -lt 60 -and -not $win; $i++) {
     Start-Sleep -Milliseconds 250
