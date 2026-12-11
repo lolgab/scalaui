@@ -20,7 +20,7 @@ def canvasDemo(): Unit =
   val sans = new Shaper(FontFace.notoSans)
   val mono = new Shaper(FontFace.hack)
   val title = TextLayout.layout("scalaui: AV To Wa — kerning, wrap & alignment", sans, 22)
-  val para = TextLayout.layout("The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs, then wrap at word boundaries inside a fixed width box.", sans, 14, Some(300))
+  val para = TextLayout.layout("The quick brown fox jumps over the lazy dog. Pack my box with five dozen liquor jugs, then wrap at word boundaries inside a fixed width box.", sans, 14, 300)
   val code = TextLayout.layout("def hello() =\n  println(\"Hi\") // mono", mono, 13)
   var mouse = Point(400, 250)
   var running = true

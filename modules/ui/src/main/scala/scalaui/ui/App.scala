@@ -1,7 +1,7 @@
 package scalaui.ui
 
 import scalaui.gpu.GpuBackend
-import scalaui.window.{AccessNode, Event, MenuEntry, MouseButton, Modifiers, Theme, Window}
+import scalaui.window.{AccessNode, Event, MouseButton, Modifiers, Theme, Window}
 
 /** Desktop app runner (eframe equivalent): owns the window, GPU backend and frame loop. */
 object App:
@@ -12,7 +12,7 @@ object App:
     * generic `ctx.input.handle` below and do nothing observable. Can fire before the first `frame` call ever runs, since
     * the OS can deliver it before a window exists (see [[Event.UrlOpened]]'s doc). */
   def run(title: String, width: Int = 900, height: Int = 600, style: Style = Style.Dark, followSystemTheme: Boolean = false,
-      menuBar: Seq[MenuEntry.Submenu] = Nil, onUrlOpened: String => Unit = _ => ())(frame: Ui => Unit): Unit =
+      menuBar: Seq[Menu] = Nil, onUrlOpened: String => Unit = _ => ())(frame: Ui => Unit): Unit =
     val win = Window.create(title, width, height)
     val backend = GpuBackend.create(win)
     // Textures are tracked and each frame is compared tile by tile with the previous one, so only the changed region is redrawn
@@ -22,7 +22,17 @@ object App:
     var lastStyle: Style = null; var lastZoom = 0.0
     val ctx = new Context(tracker.backend)
     ctx.style = if followSystemTheme then themeStyle(win.systemTheme) else style
-    if menuBar.nonEmpty then win.setMenuBar(menuBar)
+    // the window's menu entries name their items by number; chosen items come back as MenuAction(number)
+    val menuActions = scala.collection.mutable.HashMap.empty[Int, () => Unit]
+    def nativeMenu(m: Menu): scalaui.window.MenuEntry.Submenu = new scalaui.window.MenuEntry.Submenu(m.title, m.entries.map(native))
+    def native(node: MenuNode): scalaui.window.MenuEntry = node match
+      case MenuSeparator => scalaui.window.MenuEntry.Separator
+      case m: Menu => nativeMenu(m)
+      case i: MenuItem =>
+        val id = menuActions.size + 1
+        menuActions(id) = i.action
+        scalaui.window.MenuEntry.Item(i.title, id, i.shortcut, i.enabled, i.checked)
+    if menuBar.nonEmpty then win.setMenuBar(menuBar.map(nativeMenu))
     ctx.nativeMenus = menuBar.nonEmpty && win.hasNativeMenus
     val debug = sys.env.contains("SCALAUI_DEBUG")
     var running = true
@@ -38,6 +48,7 @@ object App:
           ctx.begin(win.width, win.height, win.scaleFactor)
           val root = new Ui(ctx, scalaui.geom.Rect(10, 8, win.width - 10.0, win.height.toDouble), true, 1L)
           ctx.fullscreen = win.isFullscreen
+          if menuBar.nonEmpty && !ctx.nativeMenus then root.drawnMenuBar(menuBar)
           frame(root)
           ctx.fullscreenRequest.foreach { f => ctx.fullscreenRequest = None; win.setFullscreen(f); dirty = math.max(dirty, 3) }
           val hadInput = ctx.input.anyEvent
@@ -92,6 +103,9 @@ object App:
           if accessTree.lift(i).exists(_.text.isDefined) then { ctx.accessEdits(i) = (Some(t), ctx.accessEdits.get(i).flatMap(_._2)); dirty = math.max(dirty, 2) }
         case Event.AccessSetSelection(i, a, b) =>
           if accessTree.lift(i).exists(_.text.isDefined) then { ctx.accessEdits(i) = (ctx.accessEdits.get(i).flatMap(_._1), Some((a, b))); dirty = math.max(dirty, 2) }
+        case Event.MenuAction(id) =>
+          menuActions.get(id).foreach(_())
+          dirty = math.max(dirty, 1)
         case Event.UrlOpened(url) =>
           onUrlOpened(url)
           dirty = math.max(dirty, 1) // the callback likely changed state `frame` should now reflect

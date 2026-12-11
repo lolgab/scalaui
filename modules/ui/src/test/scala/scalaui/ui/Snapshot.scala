@@ -52,14 +52,14 @@ class SnapshotSuite extends scalaui.testkit.LoggedSuite:
   test("widget gallery renders as before") {
     val h = new SnapshotHarness(420, 330)
     val checked = Var(true); val slider = Var(0.4); val text = Var("snapshot")
-    val st = new TableState(Seq(Column("Name", 120), Column("Size", 80)))
+    val st = new TableState[Int]
     val img = h.render { ui =>
       ui.heading("Gallery")
       ui.horizontal { r => r.button("Button"); r.checkbox(checked, "Check"); r.toggleSwitch(checked, "Switch") }
       ui.slider(slider, 0, 1, "value")
       ui.textEdit(text)
       ui.progressBar(0.6, 180)
-      ui.table(st, Seq(Column("Name", 120), Column("Size", 80)), 3, 96)((r, c, u) => u.label(if c == 0 then s"file$r" else s"${r * 12} KB"))
+      ui.table(0 until 3, Seq(Column[Int]("Name", 120)((r, u) => u.label(s"file$r")), Column[Int]("Size", 80)((r, u) => u.label(s"${r * 12} KB"))), st, 96)
     }
     Snapshot.check("gallery", img)
   }

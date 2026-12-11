@@ -19,14 +19,17 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
     N("src", Seq(N("alpha.scala"), N("beta.scala"), N("util", Seq(N("strings.scala"))))),
     N("docs", Seq(N("guide.md"))),
     N("README"))
+  private def node(name: String): N =
+    def find(ns: Seq[N]): Option[N] = ns.iterator.map(n => if n.name == name then Some(n) else find(n.kids)).collectFirst { case Some(x) => x }
+    find(data).getOrElse(throw new NoSuchElementException(name))
 
   private class TreeRig(multi: Boolean = false, checks: Boolean = false, drag: Boolean = false):
     val h = new Harness
-    val st = new TreeState
+    val st = new TreeState[N]
     var resp: Response = Response(Rect.Zero)
     def f(ui: Ui): Unit =
-      resp = ui.tree[N](st, data, _.kids, _.name, 160, key = _.name, multiSelect = multi, checkboxes = checks,
-        dragPayload = if drag then Some((n: N) => n.name) else None, canDrop = if drag then Some((n: N, p: Any) => n.kids.nonEmpty) else None)
+      resp = ui.tree[N](st, data, _.kids, _.name, 160, multiSelect = multi, checkboxes = checks,
+        draggable = drag, canDrop = (n: N, _: N) => n.kids.nonEmpty)
     def rowH: Double = h.ctx.style.minHeight
     def row(i: Int): Point = Point(resp.rect.x0 + 60, resp.rect.y0 + (i + 0.5) * rowH)
     def arrow(depth: Int, i: Int): Point = Point(resp.rect.x0 + 4 + depth * 18 + 8, resp.rect.y0 + (i + 0.5) * rowH)
@@ -38,37 +41,37 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
   test("tree: click selects, arrow click expands, expansion persists across frames") {
     val t = new TreeRig
     t.click(t.row(0))
-    assertEquals(t.st.selected.toSeq, Seq[Any]("src"))
-    assert(!t.st.isExpanded("src"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("src"))
+    assert(!t.st.isExpanded(node("src")))
     t.click(t.arrow(0, 0))
-    assert(t.st.isExpanded("src"))
-    assertEquals(t.st.selected.toSeq, Seq[Any]("src")) // arrow click leaves the selection alone
+    assert(t.st.isExpanded(node("src")))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("src")) // arrow click leaves the selection alone
     for _ <- 0 until 5 do t.frame()
-    assert(t.st.isExpanded("src"))
+    assert(t.st.isExpanded(node("src")))
     t.click(t.row(2)) // beta.scala (src, alpha, beta, util, docs, README)
-    assertEquals(t.st.selected.toSeq, Seq[Any]("beta.scala"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("beta.scala"))
     assert(t.resp.focused)
   }
   test("tree: initiallyExpanded applies once and can be collapsed afterwards") {
     val h = new Harness
-    val st = new TreeState
-    def f(ui: Ui): Unit = ui.tree[N](st, data, _.kids, _.name, 160, key = _.name, initiallyExpanded = _.name == "src")
+    val st = new TreeState[N]
+    def f(ui: Ui): Unit = ui.tree[N](st, data, _.kids, _.name, 160, initiallyExpanded = _.name == "src")
     h.frame(f)
-    assert(st.isExpanded("src") && !st.isExpanded("docs"))
-    st.collapse("src"); h.frame(f); h.frame(f)
-    assert(!st.isExpanded("src"))
+    assert(st.isExpanded(node("src")) && !st.isExpanded(node("docs")))
+    st.collapse(node("src")); h.frame(f); h.frame(f)
+    assert(!st.isExpanded(node("src")))
   }
   test("tree: multi-select with ctrl and shift clicks") {
     val t = new TreeRig(multi = true)
-    t.st.expand("src"); t.frame()
+    t.st.expand(node("src")); t.frame()
     t.click(t.row(1)) // alpha
     t.click(t.row(3), shortcutMods) // util
-    assertEquals(t.st.selected.toSet, Set[Any]("alpha.scala", "util"))
+    assertEquals(t.st.selected.toSet.map(_.name), Set("alpha.scala", "util"))
     t.click(t.row(2), shortcutMods) // beta
     t.click(t.row(1), shortcutMods) // toggles alpha off
-    assertEquals(t.st.selected.toSet, Set[Any]("beta.scala", "util"))
+    assertEquals(t.st.selected.toSet.map(_.name), Set("beta.scala", "util"))
     t.click(t.row(5), Modifiers(shift = true)) // anchor (alpha) .. README replaces the selection
-    assertEquals(t.st.selected.toSet, Set[Any]("alpha.scala", "beta.scala", "util", "docs", "README"))
+    assertEquals(t.st.selected.toSet.map(_.name), Set("alpha.scala", "beta.scala", "util", "docs", "README"))
     t.click(t.row(4)) // plain click collapses back to one
     assertEquals(t.st.selected.size, 1)
     assertEquals(t.st.selected.head, t.st.cursor.get)
@@ -76,52 +79,52 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
   test("tree: single select ignores modifiers") {
     val t = new TreeRig
     t.click(t.row(0)); t.click(t.row(1), shortcutMods)
-    assertEquals(t.st.selected.toSeq, Seq[Any]("docs"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("docs"))
   }
   test("tree: keyboard navigation") {
     val t = new TreeRig(multi = true)
     t.click(t.row(0)) // src, focused
     t.key(Key.Right) // expand
-    assert(t.st.isExpanded("src"))
+    assert(t.st.isExpanded(node("src")))
     t.key(Key.Right) // first child
-    assertEquals(t.st.selected.toSeq, Seq[Any]("alpha.scala"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("alpha.scala"))
     t.key(Key.Down); t.key(Key.Down)
-    assertEquals(t.st.selected.toSeq, Seq[Any]("util"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("util"))
     t.key(Key.Right); t.key(Key.Right)
-    assertEquals(t.st.selected.toSeq, Seq[Any]("strings.scala"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("strings.scala"))
     t.key(Key.Left) // to parent
-    assertEquals(t.st.selected.toSeq, Seq[Any]("util"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("util"))
     t.key(Key.Left) // collapse util
-    assert(!t.st.isExpanded("util"))
+    assert(!t.st.isExpanded(node("util")))
     t.key(Key.Left) // to src
-    assertEquals(t.st.selected.toSeq, Seq[Any]("src"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("src"))
     t.key(Key.Left) // collapse src
-    assert(!t.st.isExpanded("src"))
-    t.key(Key.End); assertEquals(t.st.selected.toSeq, Seq[Any]("README"))
-    t.key(Key.Home); assertEquals(t.st.selected.toSeq, Seq[Any]("src"))
+    assert(!t.st.isExpanded(node("src")))
+    t.key(Key.End); assertEquals(t.st.selected.toSeq.map(_.name), Seq("README"))
+    t.key(Key.Home); assertEquals(t.st.selected.toSeq.map(_.name), Seq("src"))
     t.key(Key.Down, Modifiers(shift = true)); t.key(Key.Down, Modifiers(shift = true))
-    assertEquals(t.st.selected.toSeq, Seq[Any]("src", "docs", "README"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("src", "docs", "README"))
     t.key(Key.Up, Modifiers(shift = true))
-    assertEquals(t.st.selected.toSeq, Seq[Any]("src", "docs"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("src", "docs"))
     t.key(Key.Down) // plain move collapses the range
-    assertEquals(t.st.selected.toSeq, Seq[Any]("README"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("README"))
   }
   test("tree: type-ahead jumps to the next row starting with the typed text") {
     val t = new TreeRig
     t.click(t.row(0))
     t.h.type_("d"); t.frame()
-    assertEquals(t.st.selected.toSeq, Seq[Any]("docs"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("docs"))
     t.h.type_("r"); t.frame() // "dr" does not match, selection unchanged
-    assertEquals(t.st.selected.toSeq, Seq[Any]("docs"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("docs"))
     t.st.typedAt = -10
     t.h.type_("r"); t.frame()
-    assertEquals(t.st.selected.toSeq, Seq[Any]("README"))
+    assertEquals(t.st.selected.toSeq.map(_.name), Seq("README"))
   }
   test("tree: Enter and double click activate") {
     val t = new TreeRig
     t.click(t.row(2)) // README
     t.key(Key.Enter)
-    assertEquals(t.st.activated, Some[Any]("README"))
+    assertEquals(t.st.activated.map(_.name), Some("README"))
     assert(t.resp.doubleClicked)
     t.frame()
     assertEquals(t.st.activated, None)
@@ -130,32 +133,32 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
     t.h.move(p); t.frame()
     t.h.press(p); t.frame(); t.h.release(p); t.frame()
     t.h.press(p); t.frame()
-    assertEquals(t.st.activated, Some[Any]("src"))
-    assert(t.st.isExpanded("src"))
+    assertEquals(t.st.activated.map(_.name), Some("src"))
+    assert(t.st.isExpanded(node("src")))
   }
   test("tree: checkboxes toggle independently of selection, Space toggles the cursor row") {
     val t = new TreeRig(checks = true)
     val box = Point(t.resp.rect.x0 + 4 + 18 + 7, t.resp.rect.y0 + 0.5 * t.rowH)
     t.click(box)
-    assertEquals(t.st.checked.toSet, Set[Any]("src"))
+    assertEquals(t.st.checked.toSet.map(_.name), Set("src"))
     assert(t.st.selected.isEmpty)
     t.click(t.row(1))
     t.key(Key.Space)
-    assertEquals(t.st.checked.toSet, Set[Any]("src", "docs"))
-    assertEquals(t.st.toggledCheck, Some[Any]("docs"))
+    assertEquals(t.st.checked.toSet.map(_.name), Set("src", "docs"))
+    assertEquals(t.st.toggledCheck.map(_.name), Some("docs"))
     t.key(Key.Space)
-    assertEquals(t.st.checked.toSet, Set[Any]("src"))
+    assertEquals(t.st.checked.toSet.map(_.name), Set("src"))
   }
   test("tree: scrolls and reveals the keyboard cursor") {
     val h = new Harness
-    val st = new TreeState
+    val st = new TreeState[N]
     val many = (0 until 200).map(i => N(s"item$i"))
     var r = Response(Rect.Zero)
-    def f(ui: Ui): Unit = r = ui.tree[N](st, many, _.kids, _.name, 120, key = _.name)
+    def f(ui: Ui): Unit = r = ui.tree[N](st, many, _.kids, _.name, 120)
     h.frame(f)
     clickAt(h, Point(r.rect.x0 + 60, r.rect.y0 + 10))(f)
     h.key(Key.End); h.frame(f)
-    assertEquals(st.selected.toSeq, Seq[Any]("item199"))
+    assertEquals(st.selected.toSeq.map(_.name), Seq("item199"))
     assert(st.scroll > 4000, s"scroll ${st.scroll}")
     h.key(Key.Home); h.frame(f)
     assertEquals(st.scroll, 0.0)
@@ -169,7 +172,7 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
     t.h.move(Point(from.x, from.y - 12)); t.frame()
     t.h.move(to); t.frame()
     t.h.release(to); t.frame()
-    assertEquals(t.st.dropped, Some[(Any, Any)](("docs", "README")))
+    assertEquals(t.st.dropped.map((a, b) => (a.name, b.name)), Some(("docs", "README")))
   }
 
   // --- links ---
@@ -196,7 +199,7 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
     assertEquals(h.ctx.cursorIcon, CursorIcon.Default)
     // clicking the first fragment and the continuation both report the link id
     val fragments = RichLinks.fragments(scalaui.text.RichLayout.layout(
-      parts(new Ui(h.ctx, Rect(10, 8, 390, 400), true, 1L)).map { case s: Span => s; case l: RichLink => l.span }, Some(380.0)),
+      parts(new Ui(h.ctx, Rect(10, 8, 390, 400), true, 1L)).map { case s: Span => s; case l: RichLink => l.span }, 380.0),
       (long + long).length, (long + long).length + "link that wraps over lines because it is long enough".length)
     assert(fragments.length >= 2, s"fragments ${fragments.length}")
     val origin = resp.rect.origin
@@ -259,7 +262,7 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
     var rect = Rect.Zero
     def f(ui: Ui): Response =
       built.clear()
-      val r = ui.variableList(st, 100_000, hOf, 150)((i, u) => { built(i) = u.region.y0; u.label(s"row $i") })
+      val r = ui.variableList(0 until 100_000, st, hOf, 150)((i, u) => { built(i) = u.region.y0; u.label(s"row $i") })
       rect = r.rect; r
     h.frame(f(_)); h.frame(f(_))
     assert(built.size < 12 && built.contains(0), s"${built.keys.toSeq.sorted}")
@@ -278,7 +281,7 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
     val built = collection.mutable.Map.empty[Int, Double]
     def f(ui: Ui): Unit =
       built.clear()
-      rect = ui.variableList(st, 5000, hOf, 150)((i, u) => { built(i) = u.region.y0; u.label(s"row $i") }).rect
+      rect = ui.variableList(0 until 5000, st, hOf, 150)((i, u) => { built(i) = u.region.y0; u.label(s"row $i") }).rect
     h.frame(f); st.scrollTo(4321); for _ <- 0 until 4 do h.frame(f)
     assert(built.contains(4321), s"${built.keys.toSeq.sorted}")
     val y = built(4321)
@@ -293,7 +296,7 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
     val st = new VirtualListState
     var r = Response(Rect.Zero)
     val built = collection.mutable.Set.empty[Int]
-    def f(ui: Ui): Unit = { built.clear(); r = ui.variableList(st, 300, hOf, 120)((i, u) => { built += i; u.label(s"r$i") }) }
+    def f(ui: Ui): Unit = { built.clear(); r = ui.variableList(0 until 300, st, hOf, 120)((i, u) => { built += i; u.label(s"r$i") }) }
     h.frame(f); h.key(Key.Tab); h.frame(f)
     h.key(Key.Down); h.frame(f)
     assertEquals(st.selected, Some(0))
@@ -316,7 +319,7 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
     val ys = collection.mutable.Map.empty[Int, Double]
     def f(ui: Ui): Unit =
       ys.clear()
-      rect = ui.measuredList(st, 2000, 150, estimate = 28)((i, u) => { ys(i) = u.region.y0; u.allocate(100, hOf(i)); () }).rect
+      rect = ui.measuredList(0 until 2000, st, 150, estimate = 28)((i, u) => { ys(i) = u.region.y0; u.allocate(100, hOf(i)); () }).rect
     h.frame(f); h.frame(f); h.frame(f)
     // measured heights are applied: row 1 sits below the 60px row 0 (plus one px padding each side)
     assertEqualsDouble(ys(1) - ys(0), 60.0 + 2, 1.0)
@@ -338,7 +341,7 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
     val st = new VirtualListState
     var tall = false
     val ys = collection.mutable.Map.empty[Int, Double]
-    def f(ui: Ui): Unit = { ys.clear(); ui.variableList(st, 50, i => if tall then 40 else 20, 100)((i, u) => ys(i) = u.region.y0); () }
+    def f(ui: Ui): Unit = { ys.clear(); ui.variableList(0 until 50, st, i => if tall then 40 else 20, 100)((i, u) => ys(i) = u.region.y0); () }
     h.frame(f); h.frame(f)
     assertEqualsDouble(ys(1) - ys(0), 20, 0.5)
     tall = true; st.invalidateHeights(); h.frame(f); h.frame(f)
@@ -365,7 +368,7 @@ class GapsSuite extends scalaui.testkit.LoggedSuite:
       ui.scrollArea(200) { s =>
         topY = s.cursorPoint.y
         s.label("top")
-        fieldRect = s.textEdit(text, multiline = true, rows = 4, maxRows = 4).rect
+        fieldRect = s.textArea(text, rows = 4, maxRows = 4).rect
         for i <- 0 until 30 do s.label(s"filler $i")
       }
     h.frame(f); h.frame(f)

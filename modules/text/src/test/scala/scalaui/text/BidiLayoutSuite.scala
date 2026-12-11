@@ -5,7 +5,7 @@ import scalaui.shaping.Shaper
 
 class BidiLayoutSuite extends scalaui.testkit.LoggedSuite:
   private val shaper = new Shaper(FontFace.notoSans)
-  private def lay(t: String, w: Option[Double] = None) = TextLayout.layout(t, shaper, 16, w)
+  private def lay(t: String, w: Double = Double.PositiveInfinity) = TextLayout.layout(t, shaper, 16, w)
 
   private val mixed = "abc אבג def" // LTR, Hebrew (RTL), LTR
 
@@ -41,7 +41,7 @@ class BidiLayoutSuite extends scalaui.testkit.LoggedSuite:
     assertEquals(l.selectionRects(2, 6).size, 2) // 'c', ' ' ... then Hebrew 'א','ב' are not visually adjacent
   }
   test("explicit direction overrides auto detection") {
-    val rtl = TextLayout.layout("abc \u05D0\u05D1", shaper, 16, None, Align.Left, 1.0, scalaui.unicode.Bidi.Rtl)
+    val rtl = TextLayout.layout("abc \u05D0\u05D1", shaper, 16, Double.PositiveInfinity, Align.Left, 1.0, scalaui.unicode.Bidi.Rtl)
     val g = rtl.lines.head.glyphs
     assert(g.head.cluster >= 4, "Hebrew is visually first in an RTL paragraph")
     assertEquals(g.last.cluster, 2)
@@ -49,18 +49,18 @@ class BidiLayoutSuite extends scalaui.testkit.LoggedSuite:
   }
   test("wrapping follows UAX #14: breaks after hyphens, never inside a grapheme cluster") {
     val one = lay("well-known fact")
-    val l = lay("well-known fact", Some(lay("well-").width + 1))
+    val l = lay("well-known fact", (lay("well-").width + 1))
     assert(l.lines.size >= 2)
     assertEquals(l.text.substring(l.lines.head.start, l.lines.head.end), "well-")
     assertEquals(one.lines.size, 1)
     val acc = "é" * 8 // e + combining acute, 8 clusters
     val w = lay("é").width * 2.5
-    val wrapped = lay(acc, Some(w))
+    val wrapped = lay(acc, (w))
     assert(wrapped.lines.size > 1)
     wrapped.lines.foreach(ln => assertEquals(ln.start % 2, 0, "line must start on a cluster boundary"))
   }
   test("no break before closing punctuation or inside numbers") {
-    val l = lay("price 1,234.50 (ok)", Some(lay("price 1,23").width))
+    val l = lay("price 1,234.50 (ok)", (lay("price 1,23").width))
     l.lines.foreach(ln => assert(!l.text.substring(ln.start).startsWith(","), "line starts with a comma"))
     assert(!l.lines.exists(ln => l.text.substring(ln.start, ln.end).trim == ""))
   }

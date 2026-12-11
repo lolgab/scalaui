@@ -169,15 +169,18 @@ private[ui] object VariableList:
 
 extension (ui: Ui)
 
-  /** A virtual list whose rows have different heights given by `rowHeight(index)`. Heights are requested lazily for the rows in view
-    * (and, for [[VirtualListState.scrollTo]], the rows before the target); unrequested rows count as `estimate` tall for the scroll bar.
-    * The scroll position stays anchored to the row at the top, so refining heights never makes content jump. Selection, keyboard and
-    * activation behave as in [[Ui.virtualList]]; call [[VirtualListState.invalidateHeights]] if heights change.
+  /** A virtual list of `items` whose rows have different heights given by `rowHeight(item)`. Heights are requested lazily
+    * for the rows in view (and, for [[VirtualListState.scrollTo]], the rows before the target); unrequested rows count as
+    * `estimate` tall for the scroll bar. The scroll position stays anchored to the row at the top, so refining heights
+    * never makes content jump. Selection, keyboard and activation behave as in [[Ui.virtualList]]; call
+    * [[VirtualListState.invalidateHeights]] if heights change.
     */
-  def variableList(state: VirtualListState, count: Int, rowHeight: Int => Double, height: Double, estimate: Double = 28.0, selectable: Boolean = true)(row: (Int, Ui) => Unit): Response =
-    VariableList.run(ui, state, count, estimate, height, selectable, Some(rowHeight))(row)
+  def variableList[T](items: IndexedSeq[T], state: VirtualListState, rowHeight: T => Double, height: Double, estimate: Double = 28.0,
+      selectable: Boolean = true)(row: (T, Ui) => Unit): Response =
+    VariableList.run(ui, state, items.length, estimate, height, selectable, Some(i => rowHeight(items(i))))((i, u) => row(items(i), u))
 
   /** Like [[variableList]] but rows size themselves: each row's content height is measured when it is first built and cached
     * (`estimate` is used for rows not yet seen; a row built for the first time may refine the layout one frame later). */
-  def measuredList(state: VirtualListState, count: Int, height: Double, estimate: Double = 28.0, selectable: Boolean = true)(row: (Int, Ui) => Unit): Response =
-    VariableList.run(ui, state, count, estimate, height, selectable, None)(row)
+  def measuredList[T](items: IndexedSeq[T], state: VirtualListState, height: Double, estimate: Double = 28.0, selectable: Boolean = true)(
+      row: (T, Ui) => Unit): Response =
+    VariableList.run(ui, state, items.length, estimate, height, selectable, None)((i, u) => row(items(i), u))

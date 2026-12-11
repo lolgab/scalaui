@@ -10,7 +10,7 @@ import scalaui.shaping.Shaper
 class VerticalLayoutSuite extends scalaui.testkit.LoggedSuite:
   private val jp = FontFace(Files.readAllBytes(Paths.get("modules/shaping/src/test/resources/fonts/NotoSansJP-Subset.otf")))
   private val shaper = new Shaper(Seq(jp, FontFace.notoSans))
-  private def lay(t: String, h: Option[Double] = None, size: Double = 100, a: Align = Align.Left) = TextLayout.layoutVertical(t, shaper, size, h, a)
+  private def lay(t: String, h: Double = Double.PositiveInfinity, size: Double = 100, a: Align = Align.Left) = TextLayout.layoutVertical(t, shaper, size, h, a)
 
   test("upright CJK stacks top to bottom, centred on the column axis (VORG origin)") {
     val l = lay("日本語")
@@ -27,7 +27,7 @@ class VerticalLayoutSuite extends scalaui.testkit.LoggedSuite:
     assertEqualsDouble(l.width, c.breadth, 1e-6)
   }
   test("wraps at maxHeight into columns running right to left") {
-    val l = lay("日本語漢字", Some(250))
+    val l = lay("日本語漢字", (250))
     assertEquals(l.columns.map(_.glyphs.size), Vector(2, 2, 1))
     assert(l.columns(0).left > l.columns(1).left && l.columns(1).left > l.columns(2).left)
     assertEquals(l.columns.map(_.start), Vector(0, 2, 4))
@@ -48,7 +48,7 @@ class VerticalLayoutSuite extends scalaui.testkit.LoggedSuite:
     assertNotEquals(g(8).glyph, jp.glyphIndex(0x3001))
   }
   test("caret and hit testing round trip; selection rects follow the column") {
-    val l = lay("日本語abc漢字", Some(450))
+    val l = lay("日本語abc漢字", (450))
     for i <- 0 to l.text.length do
       val (x, y, w) = l.caret(i)
       assertEquals(l.indexAt(x + w / 2, y + 0.01), i, s"index $i")
@@ -58,11 +58,11 @@ class VerticalLayoutSuite extends scalaui.testkit.LoggedSuite:
     assertEquals(l.selectionRects(0, l.text.length).size, l.columns.size)
   }
   test("alignment along the vertical axis and hard newlines") {
-    val l = lay("日本\n語", Some(400), a = Align.Center)
+    val l = lay("日本\n語", (400), a = Align.Center)
     assertEquals(l.columns.size, 2)
     assertEqualsDouble(l.columns(0).top, 100, 1e-6)
     assertEqualsDouble(l.columns(1).top, 150, 1e-6)
-    val b = lay("日本", Some(400), a = Align.Right)
+    val b = lay("日本", (400), a = Align.Right)
     assertEqualsDouble(b.columns.head.top, 200, 1e-6)
   }
   test("tracking adds space after each glyph; empty text has one empty column") {

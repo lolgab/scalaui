@@ -102,7 +102,7 @@ class AdvancedSuite extends scalaui.testkit.LoggedSuite:
   test("multiline textEdit: Tab indents, Enter keeps indentation, undo restores") {
     val h = new Harness; val v = Var("")
     var rect = Rect.Zero
-    def f(ui: Ui): Unit = rect = ui.textEdit(v, multiline = true, rows = 3).rect
+    def f(ui: Ui): Unit = rect = ui.textArea(v, rows = 3).rect
     h.frame(f); clickAt(h, rect.center)(f)
     h.key(Key.Tab); h.frame(f)
     h.type_("x"); h.frame(f)
@@ -127,7 +127,7 @@ class AdvancedSuite extends scalaui.testkit.LoggedSuite:
     val h = new Harness
     val v = Var((1 to 40).map(i => s"line $i").mkString("\n"))
     var rect = Rect.Zero
-    def f(ui: Ui): Unit = rect = ui.textEdit(v, multiline = true, rows = 4, maxRows = 4, lineNumbers = true).rect
+    def f(ui: Ui): Unit = rect = ui.textArea(v, rows = 4, maxRows = 4, lineNumbers = true).rect
     h.frame(f)
     assert(rect.height < 120, s"height ${rect.height}")
     clickAt(h, rect.center)(f)
@@ -149,8 +149,8 @@ class AdvancedSuite extends scalaui.testkit.LoggedSuite:
     val h = new Harness
     val v = Var("a very long line " * 20)
     var r1 = Rect.Zero; var r2 = Rect.Zero
-    h.frame { ui => r1 = ui.textEdit(v, multiline = true, wrap = false).rect }
-    h.frame { ui => r2 = ui.textEdit(v, multiline = true, wrap = true).rect }
+    h.frame { ui => r1 = ui.textArea(v, wrap = false, rows = 1).rect }
+    h.frame { ui => r2 = ui.textArea(v, wrap = true, rows = 1).rect }
     assert(r1.height < r2.height)
   }
 
@@ -162,7 +162,7 @@ class AdvancedSuite extends scalaui.testkit.LoggedSuite:
     var rect = Rect.Zero
     def f(ui: Ui): Response =
       built.clear()
-      val r = ui.virtualList(st, 1_000_000, 24, 120)((i, u) => { built += i; u.label(s"row $i") })
+      val r = ui.virtualList(0 until 1_000_000, st, 24, 120)((i, u) => { built += i; u.label(s"row $i") })
       rect = r.rect; r
     h.frame(f(_))
     assert(built.size <= 7 && built.contains(0), s"built ${built.size}")
@@ -187,7 +187,7 @@ class AdvancedSuite extends scalaui.testkit.LoggedSuite:
     val h = new Harness
     val st = new VirtualListState
     var act = false
-    def f(ui: Ui): Unit = act = ui.virtualList(st, 10, 24, 100)((i, u) => u.label(s"r$i")).doubleClicked
+    def f(ui: Ui): Unit = act = ui.virtualList(0 until 10, st, 24, 100)((i, u) => u.label(s"r$i")).doubleClicked
     h.frame(f); h.key(Key.Tab); h.frame(f); h.key(Key.Down); h.frame(f)
     h.key(Key.Enter); h.frame(f)
     assert(act); assertEquals(st.selected, Some(0))
@@ -288,7 +288,7 @@ class AdvancedSuite extends scalaui.testkit.LoggedSuite:
     var closed: Option[Int] = None; var tabs = Vector.empty[Rect]
     def f(ui: Ui): Unit =
       tabs = Vector.empty
-      closed = ui.closableTabBar(sel, titles)
+      closed = ui.closableTabBar(sel, titles.indices, titles)
     h.frame(f)
     // tab geometry: click the second tab's label, then its close button
     val y = 8 + 14.0
@@ -311,7 +311,7 @@ class AdvancedSuite extends scalaui.testkit.LoggedSuite:
     val h = new Harness; val sel = Var(0)
     val opts = Seq("Apple", "Banana", "Cherry", "Blueberry")
     var rect = Rect.Zero
-    def f(ui: Ui): Unit = rect = ui.searchComboBox(sel, opts).rect
+    def f(ui: Ui): Unit = rect = ui.searchComboBox(sel, opts.indices, show = opts).rect
     h.frame(f)
     clickAt(h, rect.center)(f); h.frame(f)
     assert(h.ctx.popupOwner != 0L)
@@ -324,7 +324,7 @@ class AdvancedSuite extends scalaui.testkit.LoggedSuite:
     val h = new Harness; val sel = Var(0)
     val opts = Seq("Apple", "Banana", "Cherry")
     var rect = Rect.Zero
-    def f(ui: Ui): Unit = rect = ui.searchComboBox(sel, opts).rect
+    def f(ui: Ui): Unit = rect = ui.searchComboBox(sel, opts.indices, show = opts).rect
     h.frame(f); clickAt(h, rect.center)(f); h.frame(f)
     h.key(Key.Down); h.frame(f)
     h.key(Key.Enter); h.frame(f)

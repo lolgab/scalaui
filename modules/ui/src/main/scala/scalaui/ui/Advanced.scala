@@ -54,6 +54,8 @@ final class VirtualListState:
   var visible: Range = 0 until 0
   private[ui] var revealRow = -1
   private[ui] var revealTop = false
+  /** The selected element of `items` (the list's items). */
+  def selectedIn[T](items: IndexedSeq[T]): Option[T] = selected.flatMap(items.lift)
   /** Scrolls so that `row` is visible on the next frame; with `alignTop` the row is put at the top of the viewport. */
   def scrollTo(row: Int, alignTop: Boolean = false): Unit = { revealRow = row; revealTop = alignTop }
   // variable-height lists ([[Ui.variableList]], [[Ui.measuredList]])
@@ -115,12 +117,12 @@ object AdvancedImpl:
       if changed then pos = clampPos(fraction.value * avail)
     val h = handleAt(pos)
     val hot = ctx.hoverAmount(id, r.hovered || r.pressed)
-    val line = Style.mix(st.border, st.accent, hot)
+    val line = st.border.mix(st.accent, hot)
     val c = h.center
     if side then ctx.canvas.fillRect(Rect(c.x - 0.5, h.y0, c.x + 0.5, h.y1), line) else ctx.canvas.fillRect(Rect(h.x0, c.y - 0.5, h.x1, c.y + 0.5), line)
     for k <- -1 to 1 do
       val p = if side then Point(c.x, c.y + k * 6) else Point(c.x + k * 6, c.y)
-      ctx.canvas.fillCircle(p, 1.3, Style.mix(st.textWeak, st.accent, hot).withAlpha((0.5 + 0.5 * hot).toFloat))
+      ctx.canvas.fillCircle(p, 1.3, st.textWeak.mix(st.accent, hot).withAlpha((0.5 + 0.5 * hot).toFloat))
     val (a, b) =
       if side then (Rect(rect.x0, rect.y0, rect.x0 + pos, rect.y1), Rect(rect.x0 + pos + thick, rect.y0, rect.x1, rect.y1))
       else (Rect(rect.x0, rect.y0, rect.x1, rect.y0 + pos), Rect(rect.x0, rect.y0 + pos + thick, rect.x1, rect.y1))
@@ -139,12 +141,15 @@ extension (ui: Ui)
 
   // --- virtual list ---
 
-  /** A scrollable list of `count` rows of equal `rowHeight` for large data: only the rows in view are built (`row(index, ui)` lays
-    * out one row's content). Rows are selectable by click and by keyboard (Up/Down/PageUp/PageDown/Home/End) when focused;
-    * Enter or a double click report `doubleClicked` on the response, a selection change reports `changed`.
+  /** A scrollable list of `items` in rows of equal `rowHeight`, for large data: only the rows in view are built
+    * (`row(item, ui)` lays out one row's content; widget state in a row follows its item's `key`). Rows are selectable by
+    * click and by keyboard (Up/Down/PageUp/PageDown/Home/End) when focused; Enter or a double click report
+    * `doubleClicked` on the response, a selection change reports `changed`.
     */
-  def virtualList(state: VirtualListState, count: Int, rowHeight: Double, height: Double, selectable: Boolean = true)(row: (Int, Ui) => Unit): Response =
+  def virtualList[T](items: IndexedSeq[T], state: VirtualListState, rowHeight: Double, height: Double, selectable: Boolean = true,
+      key: T => Any = (t: T) => t)(row: (T, Ui) => Unit): Response =
     val ctx = ui.ctx; val st = ui.style
+    val count = items.length
     val id = ui.nextId()
     val outer = ui.allocate(math.max(ui.availableWidth, 60.0), height)
     ctx.canvas.fillRoundedRect(outer, st.rounding, st.inputBackground)
@@ -197,7 +202,7 @@ extension (ui: Ui)
       if hov && ctx.input.pressed then
         select(row0); ctx.focusId = id; ctx.focusClaimed = true
         if ctx.input.doubleClicked then activated = true
-      row(row0, new Ui(ctx, rr.inflate(-8, -1), false, id + 5000 + row0))
+      row(items(row0), new Ui(ctx, rr.inflate(-8, -1), false, id * 31 + key(items(row0)).## * 2654435761L + 5000))
       row0 += 1
     ctx.popClip()
     if maxScroll > 0 then
@@ -283,7 +288,7 @@ extension (ui: Ui)
     r
 
   /** A circular progress ring with the percentage in the middle. */
-  def progressCircle(fraction: Double, diameter: Double = 40): Unit =
+  def progressCircle(fraction: Double, diameter: Double = 40): Response =
     val ctx = ui.ctx; val st = ui.style
     val rect = ui.allocate(diameter, diameter)
     val c = rect.center; val rad = diameter / 2 - 3
@@ -300,9 +305,10 @@ extension (ui: Ui)
     val l = ctx.layout(f"${f * 100}%.0f%%", math.max(9, diameter / 3.6), weight = Weight.Medium)
     ctx.paintText(l, Point(c.x - l.width / 2, c.y - l.height / 2), st.textWeak)
     ctx.access(AccessRole.ProgressBar, "", rect, value = f"${f * 100}%.0f%%")
+    Response(rect)
 
   /** A progress bar of unknown duration: a segment sweeping back and forth. */
-  def progressIndeterminate(width: Double = 200): Unit =
+  def progressIndeterminate(width: Double = 200): Response =
     val ctx = ui.ctx; val st = ui.style
     val rect = ui.allocate(width, 8)
     ctx.canvas.fillRoundedRect(rect, 4, st.borderStrong.withAlpha(0.6f))
@@ -313,33 +319,35 @@ extension (ui: Ui)
     ctx.canvas.fillRoundedRect(Rect(x0, rect.y0, x0 + seg, rect.y1), 4, st.accent)
     ctx.requestRepaint()
     ctx.access(AccessRole.ProgressBar, "", rect)
+    Response(rect)
 
   // --- tabs ---
 
-  /** Tabs with a close button each (also Delete while a tab has focus). Returns the index of the tab whose close button was pressed;
-    * the caller removes it from `titles` and should clamp `selected`. */
-  def closableTabBar(selected: Var[Int], titles: Seq[String]): Option[Int] =
+  /** Tabs with a close button each (also Delete while a tab has focus), shown with `show`. Returns the tab whose close
+    * button was pressed this frame; the caller removes it from `tabs` (and picks another `selected`). */
+  def closableTabBar[T](selected: Var[T], tabs: Seq[T], show: T => String = (t: T) => t.toString): Option[T] =
     val ctx = ui.ctx; val st = ui.style
-    var closed: Option[Int] = None
+    var closed: Option[T] = None
     val start = ui.cursorPoint
     var total = Rect(start.x, start.y, start.x, start.y + st.minHeight + 6)
     ui.horizontal { h =>
-      titles.zipWithIndex.foreach { (t, i) =>
-        val on = selected.value == i
+      tabs.foreach { tab =>
+        val t = show(tab)
+        val on = selected.value == tab
         val l = ctx.layout(t, st.fontSize, weight = if on then Weight.SemiBold else Weight.Medium)
         val rect = h.allocate(l.width + 28 + 22, st.minHeight + 6)
         val id = h.nextId()
         val closeRect = Rect(rect.x1 - 26, rect.center.y - 9, rect.x1 - 8, rect.center.y + 9)
         val cr = ctx.interact(closeRect, id + 1)
         val r = ctx.interact(rect, id, focusable = true)
-        if cr.clicked then closed = Some(i)
-        else if r.clicked && selected.value != i then selected.value = i
-        if r.focused && ctx.takeKey(Key.Delete) then closed = Some(i)
+        if cr.clicked then closed = Some(tab)
+        else if r.clicked && !on then selected.value = tab
+        if r.focused && ctx.takeKey(Key.Delete) then closed = Some(tab)
         ctx.access(AccessRole.Tab, t, rect, checked = Some(on))
         val hot = ctx.hoverAmount(id, r.hovered && !on)
         val tabR = rect.inflate(-3, -3).copy(y0 = rect.y0 + 2)
         if hot > 0.01 then ctx.canvas.fillRoundedRect(tabR, st.rounding, st.widgetHover.withAlpha((0.7 * hot).toFloat))
-        ctx.paintText(l, Point(rect.x0 + 14, rect.y0 + (rect.height - l.height) / 2), if on then st.textStrong else Style.mix(st.textWeak, st.text, hot))
+        ctx.paintText(l, Point(rect.x0 + 14, rect.y0 + (rect.height - l.height) / 2), if on then st.textStrong else st.textWeak.mix(st.text, hot))
         if cr.hovered then ctx.canvas.fillRoundedRect(closeRect, 4, st.widgetActive)
         if on || r.hovered || cr.hovered then ctx.paintIcon(Icons.close, closeRect.inflate(-4, -4), if cr.hovered then st.textStrong else st.textWeak)
         val ind = ctx.animate(id + 77, if on then 1.0 else 0.0, 0.15)
@@ -354,9 +362,13 @@ extension (ui: Ui)
 
   // --- combo with search ---
 
-  /** A combo box whose popup has a search field that filters the options (case-insensitive substring); Up/Down/Enter pick with the keyboard. */
-  def searchComboBox(selected: Var[Int], options: Seq[String], width: Double = 200, maxRows: Int = 8): Response =
+  /** A combo box whose popup has a search field that filters the options, shown with `show` (case-insensitive
+    * substring); Up/Down/Enter pick with the keyboard. */
+  def searchComboBox[T](selected: Var[T], options: Seq[T], width: Double = 200, maxRows: Int = 8, show: T => String = (t: T) => t.toString): Response =
     val ctx = ui.ctx; val st = ui.style
+    val labels = options.map(show)
+    val selectedIndex = options.indexOf(selected.value)
+    val current = labels.lift(selectedIndex).getOrElse("")
     val id = ui.nextId()
     val rect = ui.allocate(width, st.minHeight)
     val isOpen = ctx.popupOwner == id
@@ -366,13 +378,13 @@ extension (ui: Ui)
       ctx.popupOwner = if isOpen then 0L else id
       if !isOpen then { ctx.textVar(id).value = ""; ctx.numbers(id + 3) = 0; ctx.numbers(id + 4) = 0; ctx.focusId = searchId; ctx.focusClaimed = true }
     val h = ctx.hoverAmount(id, r.hovered)
-    ctx.box(rect, st.rounding, Style.mix(st.inputBackground, st.widgetHover, h * 0.5), if isOpen then st.accent else Style.mix(st.inputBorder, st.borderHover, h))
-    val l = ctx.layout(options.lift(selected.value).getOrElse(""), st.fontSize)
+    ctx.box(rect, st.rounding, st.inputBackground.mix(st.widgetHover, h * 0.5), if isOpen then st.accent else st.inputBorder.mix(st.borderHover, h))
+    val l = ctx.layout(current, st.fontSize)
     ctx.pushClip(rect.inflate(-4, 0))
     ctx.paintText(l, Point(rect.x0 + 8, rect.y0 + (rect.height - l.height) / 2), st.textStrong)
     ctx.popClip()
     ctx.paintIcon(Icons.chevronDown, Rect(rect.x1 - 22, rect.center.y - 7, rect.x1 - 8, rect.center.y + 7), st.textWeak)
-    ctx.access(AccessRole.ComboBox, "", rect, value = options.lift(selected.value).getOrElse(""))
+    ctx.access(AccessRole.ComboBox, "", rect, value = current)
     if ctx.popupOwner == id then
       ctx.defer { () =>
         if ctx.popupOwner == id then
@@ -380,13 +392,13 @@ extension (ui: Ui)
           val q = ctx.textVar(id)
           val itemH = st.minHeight
           val query = q.value.toLowerCase
-          val matches = options.zipWithIndex.filter((o, _) => query.isEmpty || o.toLowerCase.contains(query))
+          val matches = labels.zipWithIndex.filter((o, _) => query.isEmpty || o.toLowerCase.contains(query))
           val rows = math.min(maxRows, math.max(matches.size, 1))
           val pop = Rect(rect.x0, rect.y1 + 4, math.max(rect.x1, rect.x0 + 160), rect.y1 + 4 + 8 + st.minHeight + 6 + rows * itemH)
           ui.popupFrame(pop)
           val c = new Ui(ctx, Rect(pop.x0 + 6, pop.y0 + 6, pop.x1 - 6, pop.y0 + 6 + st.minHeight + 4), true, id + 11)
           ctx.focusId = searchId
-          c.textEdit(q, width = Some(pop.width - 12), hint = "Search")
+          c.textEdit(q, width = pop.width - 12, hint = "Search")
           val qHash = q.value.hashCode.toDouble
           if ctx.numbers.getOrElse(id + 4, 0.0) != qHash then { ctx.numbers(id + 4) = qHash; ctx.numbers(id + 3) = 0; ctx.numbers(id + 5) = 0 }
           var hi = ctx.numbers.getOrElse(id + 3, 0.0).toInt.max(0).min(math.max(0, matches.size - 1))
@@ -413,16 +425,16 @@ extension (ui: Ui)
               if hov && (ctx.input.mouse.isDefined && ctx.input.mouseDelta != Vec2.Zero) then { hi = k; ctx.numbers(id + 3) = k }
               val on = k == hi
               if on then ctx.canvas.fillRoundedRect(ir.inflate(-2, 0), st.rounding - 1, st.widgetHover)
-              else if orig == selected.value then ctx.canvas.fillRoundedRect(ir.inflate(-2, 0), st.rounding - 1, st.checked)
-              val ol = ctx.layout(o, st.fontSize, weight = if orig == selected.value then Weight.Medium else Weight.Regular)
-              ctx.paintText(ol, Point(ir.x0 + 8, ir.y0 + (ir.height - ol.height) / 2), if on || orig == selected.value then st.textStrong else st.text)
-              if orig == selected.value then ctx.paintIcon(Icons.check, Rect(ir.x1 - 22, ir.center.y - 7, ir.x1 - 8, ir.center.y + 7), st.accentBright)
+              else if orig == selectedIndex then ctx.canvas.fillRoundedRect(ir.inflate(-2, 0), st.rounding - 1, st.checked)
+              val ol = ctx.layout(o, st.fontSize, weight = if orig == selectedIndex then Weight.Medium else Weight.Regular)
+              ctx.paintText(ol, Point(ir.x0 + 8, ir.y0 + (ir.height - ol.height) / 2), if on || orig == selectedIndex then st.textStrong else st.text)
+              if orig == selectedIndex then ctx.paintIcon(Icons.check, Rect(ir.x1 - 22, ir.center.y - 7, ir.x1 - 8, ir.center.y + 7), st.accentBright)
           }
           if matches.isEmpty then
             val nl = ctx.layout("No matches", st.fontSize)
             ctx.paintText(nl, Point(view.x0 + 8, view.y0 + (itemH - nl.height) / 2), st.textWeak)
           ctx.popClip()
-          if pick >= 0 then { selected.value = pick; ctx.popupOwner = 0L; ctx.focusId = 0 }
+          if pick >= 0 then { selected.value = options(pick); ctx.popupOwner = 0L; ctx.focusId = 0 }
           else if (ctx.input.pressed && !m.exists(p => pop.contains(p) || rect.contains(p))) || keys.exists(_.key == Key.Escape) then ctx.popupOwner = 0L
       }
     r
@@ -440,7 +452,7 @@ extension (ui: Ui)
       ctx.popupOwner = if isOpen then 0L else id
       if !isOpen then ctx.numbers(id + 1) = date.value.year * 12.0 + date.value.month - 1
     val h = ctx.hoverAmount(id, r.hovered)
-    ctx.box(rect, st.rounding, Style.mix(st.inputBackground, st.widgetHover, h * 0.5), if isOpen then st.accent else Style.mix(st.inputBorder, st.borderHover, h))
+    ctx.box(rect, st.rounding, st.inputBackground.mix(st.widgetHover, h * 0.5), if isOpen then st.accent else st.inputBorder.mix(st.borderHover, h))
     val l = ctx.layout(date.value.toString, st.fontSize)
     ctx.paintText(l, Point(rect.x0 + 8, rect.y0 + (rect.height - l.height) / 2), st.textStrong)
     ctx.paintIcon(Icons.calendar, Rect(rect.x1 - 24, rect.center.y - 8, rect.x1 - 8, rect.center.y + 8), st.textWeak)

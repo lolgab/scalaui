@@ -70,12 +70,12 @@ class PlatformInputSuite extends scalaui.testkit.LoggedSuite:
 
   test("dropped files are reported for one frame") {
     val h = new Harness
-    h.ctx.input.handle(Event.FilesHovered(Seq("/a.png"), 5, 5))
-    assertEquals(h.ctx.input.hoveredFiles, Seq("/a.png"))
-    h.ctx.input.handle(Event.FilesDropped(Seq("/a.png"), 5, 5))
-    var got = Seq.empty[String]
+    h.ctx.input.handle(Event.FilesHovered(Seq(java.nio.file.Paths.get("/a.png")), 5, 5))
+    assertEquals(h.ctx.input.hoveredFiles, Seq(java.nio.file.Paths.get("/a.png")))
+    h.ctx.input.handle(Event.FilesDropped(Seq(java.nio.file.Paths.get("/a.png")), 5, 5))
+    var got = Seq.empty[java.nio.file.Path]
     h.frame(_ => got = h.ctx.input.droppedFiles)
-    assertEquals(got, Seq("/a.png"))
+    assertEquals(got, Seq(java.nio.file.Paths.get("/a.png")))
     assertEquals(h.ctx.input.droppedFiles, Nil)
     assertEquals(h.ctx.input.hoveredFiles, Nil)
   }
@@ -95,24 +95,20 @@ class PlatformInputSuite extends scalaui.testkit.LoggedSuite:
     assert(nodes.last.disabled && !nodes.head.disabled)
   }
 
-  test("menu actions are reported for one frame; the fallback menu bar draws and fires them") {
-    import scalaui.window.MenuEntry.*
-    val menus: Seq[Submenu] = Seq(Submenu("File", Seq(Item("Save", 3, "mod+s"), Separator, Item("Quit", 4))))
+  test("the drawn menu bar shows the app's menus and runs a chosen item's action") {
+    var saved = 0
+    val menus = Seq(Menu("File")(MenuItem("Save", "mod+s")(saved += 1), MenuSeparator, MenuItem("Quit")(())))
     val h = new Harness
-    h.ctx.input.handle(Event.MenuAction(3))
-    var pressed = false
-    h.frame { ui => pressed = ui.menuPressed(3) }
-    assert(pressed)
-    h.frame { ui => pressed = ui.menuPressed(3) }
-    assert(!pressed, "only one frame")
-    // fallback bar: open File and click Save
     var bar = Rect.Zero
-    h.frame { ui => ui.appMenuBar(menus); bar = ui.usedRect }
-    assert(bar.height > 10, "the fallback bar takes space")
-    h.ctx.nativeMenus = true
-    var usedNative = Rect.Zero
-    h.frame { ui => ui.appMenuBar(menus); usedNative = ui.usedRect }
-    assertEquals(usedNative.height, 0.0, "native menus draw nothing")
+    def frame(): Unit = h.frame { ui => ui.drawnMenuBar(menus); bar = ui.usedRect }
+    frame()
+    assert(bar.height > 10, "the bar takes space")
+    // open File, then click Save in the drop-down (deferred popups show their items from the next frame)
+    val file = Point(bar.x0 + 20, bar.center.y)
+    h.move(file); frame(); h.press(file); frame(); h.release(file); frame(); frame()
+    val save = Point(bar.x0 + 40, bar.y1 + 3 + 4 + 13)
+    h.move(save); frame(); h.press(save); frame(); h.release(save); frame()
+    assertEquals(saved, 1)
   }
 
   test("a floating window follows the pointer within the same frame (no drag lag)") {

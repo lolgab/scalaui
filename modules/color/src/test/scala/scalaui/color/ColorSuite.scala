@@ -18,9 +18,9 @@ class ColorSuite extends scalaui.testkit.LoggedSuite:
   }
   test("hsv round trip") {
     for c <- Seq(Color(1, 0, 0), Color(0.2f, 0.7f, 0.4f), Color(0.5f, 0.5f, 0.5f), Color(0.1f, 0.2f, 0.9f), Color.Black, Color.White) do
-      val (h, s, v) = Color.toHsv(c)
+      val (h, s, v) = c.hsv
       val b = Color.fromHsv(h, s, v)
       assertEqualsDouble(b.r, c.r, 1e-4); assertEqualsDouble(b.g, c.g, 1e-4); assertEqualsDouble(b.b, c.b, 1e-4)
-    assertEqualsDouble(Color.toHsv(Color(0, 1, 0))._1, 120.0, 1e-3)
+    assertEqualsDouble(Color(0, 1, 0).hsv._1, 120.0, 1e-3)
   }
 

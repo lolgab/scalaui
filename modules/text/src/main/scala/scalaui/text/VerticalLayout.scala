@@ -67,16 +67,16 @@ object VerticalLayout:
     * Latin and other rotated characters are shaped horizontally and rotated 90 degrees clockwise. `align` places each column's
     * content along the vertical axis (`Left` = top, `Right` = bottom). `lineHeightScale` scales the column width.
     */
-  def layout(text: String, shaper: Shaper, size: Double, maxHeight: Option[Double] = None, align: Align = Align.Left,
+  def layout(text: String, shaper: Shaper, size: Double, maxHeight: Double = Double.PositiveInfinity, align: Align = Align.Left,
       lineHeightScale: Double = 1.0, features: Seq[FontFeature] = Nil, language: Option[String] = None,
       tracking: Double = 0.0): VerticalLayout =
     val font = shaper.font
     val s = size / font.unitsPerEm
     val ascent = font.ascent * s; val descent = -font.descent * s
     val colW = (ascent + descent + font.lineGap * s) * lineHeightScale
-    val limit = maxHeight.getOrElse(Double.PositiveInfinity)
+    val limit = maxHeight
     val flow = Flow.flow(text, Vector(Run(0, text.length, shaper, size, tracking, features, language)), limit, Bidi.Ltr, vertical = true)
-    val contentHeight = maxHeight.getOrElse(flow.map(_.width).maxOption.getOrElse(0.0))
+    val contentHeight = (if maxHeight.isInfinite then flow.map(_.width).maxOption.getOrElse(0.0) else maxHeight)
     val totalWidth = flow.size * colW
     val cols = flow.zipWithIndex.map { (fl, i) =>
       val left = totalWidth - (i + 1) * colW

@@ -165,7 +165,7 @@ object Filters:
   def saturation(pm: Pixmap, factor: Float): Unit = mapRgb(pm) { (r, g, b) =>
     val l = 0.2126f * r + 0.7152f * g + 0.0722f * b; (l + (r - l) * factor, l + (g - l) * factor, l + (b - l) * factor) }
   def hueRotate(pm: Pixmap, degrees: Float): Unit = mapRgb(pm) { (r, g, b) =>
-    val (h, s, v) = Color.toHsv(Color(r, g, b)); val c = Color.fromHsv(h + degrees, s, v); (c.r, c.g, c.b) }
+    val (h, s, v) = Color(r, g, b).hsv; val c = Color.fromHsv(h + degrees, s, v); (c.r, c.g, c.b) }
   /** Levels: maps `[black, white]` to `[0, 1]` with midtone `gamma`. */
   def levels(pm: Pixmap, black: Float, white: Float, gammaValue: Float = 1f): Unit =
     def f(v: Float) = math.pow(((v - black) / (white - black)).max(0f).min(1f), 1.0 / gammaValue).toFloat

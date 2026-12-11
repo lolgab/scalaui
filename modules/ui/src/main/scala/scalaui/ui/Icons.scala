@@ -6,10 +6,14 @@ final class Icon private (val name: String, val body: String, val strokeWidth: D
   lazy val doc: scalaui.svg.SvgDocument = scalaui.svg.SvgDocument.parse(
     s"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="#ffffff" stroke-width="$strokeWidth" stroke-linecap="round" stroke-linejoin="round">$body</svg>""")
   def thick(width: Double): Icon = new Icon(name, body, width)
+  /** True for [[Icon.Empty]], which widgets leave out (no space, nothing drawn). */
+  def isEmpty: Boolean = body.isEmpty
   override def toString = s"Icon($name)"
 
 object Icon:
   def apply(name: String, svgBody: String): Icon = new Icon(name, svgBody, 1.75)
+  /** No icon: the default of widgets that can show one (`button(text, icon = Icons.plus)`). */
+  val Empty: Icon = new Icon("empty", "", 0)
 
 /** The built-in icon set. Look one up by name with [[Icons.byName]] or reference the vals directly. */
 object Icons:

@@ -4,41 +4,43 @@ import scalaui.geom.*
 import scalaui.window.{AccessRole, Key}
 import scala.collection.mutable
 
-/** State of a [[Ui.tree]]: which nodes are expanded, selected and checked (all by node key), the keyboard cursor and scroll offset.
-  * Keep one per tree; expansion, selection and scrolling persist across frames. */
-final class TreeState:
-  val expanded: mutable.HashSet[Any] = mutable.HashSet.empty
-  /** Selected keys in selection order. */
-  val selected: mutable.LinkedHashSet[Any] = mutable.LinkedHashSet.empty
-  val checked: mutable.HashSet[Any] = mutable.HashSet.empty
+/** State of a [[Ui.tree]] of nodes of type `T`: which nodes are expanded, selected and checked, the keyboard cursor and the
+  * scroll offset. Nodes are told apart by equality (case classes, paths, ids). Keep one per tree; expansion, selection and
+  * scrolling persist across frames. */
+final class TreeState[T]:
+  val expanded: mutable.HashSet[T] = mutable.HashSet.empty
+  /** Selected nodes in selection order. */
+  val selected: mutable.LinkedHashSet[T] = mutable.LinkedHashSet.empty
+  val checked: mutable.HashSet[T] = mutable.HashSet.empty
   /** The row the keyboard acts on (the last clicked or navigated-to row). */
-  var cursor: Option[Any] = None
+  var cursor: Option[T] = None
   /** Start of shift-click / shift-arrow ranges. */
-  var anchor: Option[Any] = None
+  var anchor: Option[T] = None
   var scroll = 0.0
-  /** Key of the node activated this frame (Enter or double click). */
-  var activated: Option[Any] = None
-  /** `(node key, payload)` of a drag released over a node this frame (needs `canDrop`). */
-  var dropped: Option[(Any, Any)] = None
-  /** Key whose checkbox was toggled this frame. */
-  var toggledCheck: Option[Any] = None
-  private[ui] val seen: mutable.HashSet[Any] = mutable.HashSet.empty
+  /** The node activated this frame (Enter or double click). */
+  var activated: Option[T] = None
+  /** `(target, dragged)` of a node dropped on another this frame (with `draggable`). */
+  var dropped: Option[(T, T)] = None
+  /** The node whose checkbox was toggled this frame. */
+  var toggledCheck: Option[T] = None
+  private[ui] val seen: mutable.HashSet[T] = mutable.HashSet.empty
   private[ui] var typed = ""
   private[ui] var typedAt = -10.0
-  private[ui] var reveal: Option[Any] = None
+  private[ui] var reveal: Option[T] = None
 
-  def isExpanded(key: Any): Boolean = expanded.contains(key)
-  def expand(key: Any): Unit = { expanded += key; seen += key }
-  def collapse(key: Any): Unit = { expanded -= key; seen += key }
-  def toggle(key: Any): Unit = if isExpanded(key) then collapse(key) else expand(key)
-  def isSelected(key: Any): Boolean = selected.contains(key)
-  /** Selects only `key` and scrolls it into view on the next frame. */
-  def select(key: Any): Unit = { selected.clear(); selected += key; cursor = Some(key); anchor = Some(key); reveal = Some(key) }
+  def isExpanded(node: T): Boolean = expanded.contains(node)
+  def expand(node: T): Unit = { expanded += node; seen += node }
+  def collapse(node: T): Unit = { expanded -= node; seen += node }
+  def toggle(node: T): Unit = if isExpanded(node) then collapse(node) else expand(node)
+  def isSelected(node: T): Boolean = selected.contains(node)
+  /** Selects only `node` and scrolls it into view on the next frame. */
+  def select(node: T): Unit = { selected.clear(); selected += node; cursor = Some(node); anchor = Some(node); reveal = Some(node) }
   def clearSelection(): Unit = selected.clear()
-  /** Scrolls the row for `key` into view on the next frame (its ancestors must be expanded). */
-  def scrollTo(key: Any): Unit = reveal = Some(key)
+  /** Scrolls the row of `node` into view on the next frame (its ancestors must be expanded). */
+  def scrollTo(node: T): Unit = reveal = Some(node)
 
-private final case class TreeRow[T](node: T, key: Any, depth: Int, parent: Int, hasChildren: Boolean, label: String)
+private final case class TreeRow[T](node: T, depth: Int, parent: Int, hasChildren: Boolean, label: String):
+  def key: T = node
 
 extension (ui: Ui)
 
@@ -50,12 +52,13 @@ extension (ui: Ui)
     * label starts with the typed text. Double click or Enter reports `doubleClicked` on the response and sets [[TreeState.activated]];
     * double click also toggles expansion. A selection or check change reports `changed`.
     *
-    * `dragPayload` makes rows drag sources (reusing [[Ui.draggable]]); `canDrop(node, payload)` makes them drop targets reusing
-    * [[Ui.dropTarget]], reporting the release in [[TreeState.dropped]]. `initiallyExpanded` is consulted the first time a node is shown.
+    * With `draggable`, rows can be dragged onto other rows (reusing [[Ui.draggable]] and [[Ui.dropTarget]]) where
+    * `canDrop(target, dragged)` allows it; the release is reported in [[TreeState.dropped]]. `initiallyExpanded` is
+    * consulted the first time a node is shown.
     */
-  def tree[T](state: TreeState, roots: Seq[T], children: T => Seq[T], label: T => String, height: Double,
-      key: T => Any = (t: T) => t, multiSelect: Boolean = false, checkboxes: Boolean = false, initiallyExpanded: T => Boolean = (_: T) => false,
-      dragPayload: Option[T => Any] = None, canDrop: Option[(T, Any) => Boolean] = None): Response =
+  def tree[T](state: TreeState[T], roots: Seq[T], children: T => Seq[T], label: T => String, height: Double,
+      multiSelect: Boolean = false, checkboxes: Boolean = false, initiallyExpanded: T => Boolean = (_: T) => false,
+      draggable: Boolean = false, canDrop: (T, T) => Boolean = (_: T, _: T) => true)(using scala.reflect.ClassTag[T]): Response =
     val ctx = ui.ctx; val st = ui.style
     val id = ui.nextId()
     val rowH = st.minHeight
@@ -66,10 +69,10 @@ extension (ui: Ui)
     val rowsB = Vector.newBuilder[TreeRow[T]]
     def walk(nodes: Seq[T], depth: Int, parent: Int, count: () => Int): Unit =
       nodes.foreach { n =>
-        val k = key(n); val kids = children(n)
+        val k = n; val kids = children(n)
         if state.seen.add(k) && initiallyExpanded(n) && kids.nonEmpty then state.expanded += k
         val idx = count()
-        rowsB += TreeRow(n, k, depth, parent, kids.nonEmpty, label(n))
+        rowsB += TreeRow(n, depth, parent, kids.nonEmpty, label(n))
         if kids.nonEmpty && state.expanded.contains(k) then walk(kids, depth + 1, idx, count)
       }
     var counter = 0
@@ -110,7 +113,7 @@ extension (ui: Ui)
         else { state.selected.clear(); state.selected += rows(c).key; state.anchor = Some(rows(c).key) }
         state.cursor = Some(rows(c).key); state.reveal = Some(rows(c).key)
         if state.selected.toSeq != before then changed = true
-    def toggleCheck(k: Any): Unit =
+    def toggleCheck(k: T): Unit =
       if !state.checked.remove(k) then state.checked += k
       state.toggledCheck = Some(k); changed = true
 
@@ -181,15 +184,14 @@ extension (ui: Ui)
       val boxX = x0 + 18
       val box = Rect(boxX, ry + (rowH - 14) / 2, boxX + 14, ry + (rowH + 14) / 2)
       val textX = if checkboxes then box.x1 + 6 else x0 + 20
-      if sel then ctx.canvas.fillRect(rr, if focused then st.checked else Style.mix(st.checked, st.inputBackground, 0.4))
+      if sel then ctx.canvas.fillRect(rr, if focused then st.checked else st.checked.mix(st.inputBackground, 0.4))
       else if hov then ctx.canvas.fillRect(rr, st.widgetHover.withAlpha(0.5f))
       if state.cursor.contains(r.key) && focused && ctx.keyboardNav then ctx.canvas.strokeRect(rr.inflate(-1, -1), 1.5, st.accent)
       // drag source and drop target hooks
       val rowUi = new Ui(ctx, rr, false, id + 5000 + (r.key.hashCode & 0xFFFFF))
-      dragPayload.foreach(f => rowUi.draggable(rr.intersect(outer), f(r.node), r.label))
-      canDrop.foreach { accept =>
-        rowUi.dropTarget(rr.intersect(outer))(p => accept(r.node, p)).foreach(p => state.dropped = Some((r.key, p)))
-      }
+      if draggable then
+        rowUi.draggable(rr.intersect(outer), r.node, r.label)
+        rowUi.dropTarget[T](rr.intersect(outer))(dragged => dragged != r.node && canDrop(r.node, dragged)).foreach(d => state.dropped = Some((r.node, d)))
       if hov && ctx.input.pressed then
         ctx.focusId = id; ctx.focusClaimed = true
         val m = ctx.input.mouse.get
