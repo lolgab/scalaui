@@ -238,6 +238,10 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends sway wtype grim
           src/tools/wayland_cosmo_check.sh ./scalaui-demo.com
+      # the title bar the window draws itself where the compositor does not (GNOME): drawn, dragged, closed
+      - name: Client-side decorations (Linux)
+        if: runner.os == 'Linux'
+        run: src/tools/wayland_csd_check.sh ./scalaui-demo.com
       # AT-SPI (what Orca uses): the demo's tree, text interfaces, signals and actions, read by libatspi
       - name: AT-SPI (Linux)
         if: runner.os == 'Linux'
