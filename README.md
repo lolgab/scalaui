@@ -123,7 +123,7 @@ import scalaui.ui.*
   VoiceOver accessibility tree (`Window.setAccessibility`, built automatically by the UI widgets). Windows and X11 have
   equivalents for cursors, IME (Windows and, through XIM, X11), file drops, theme and window controls, and screen-reader bridges
   (UI Automation, AT-SPI; below). The X11 ones run in CI under Xvfb; on Windows CI runs the window, rendering, native menus
-  (from the keyboard) and UI Automation, while IME, drops and theme changes have not been exercised there. Native menu bars (`App.run(menuBar = ...)`; macOS and Windows, with
+  (from the keyboard), UI Automation, theme switches and file drops, while IME has not been exercised there. Native menu bars (`App.run(menuBar = ...)`; macOS and Windows, with
   a drawn fallback elsewhere), PNG clipboard images, `Platform.print`, tray icons, INCR clipboard transfers on X11, OpenType features per text span, visual caret
   movement in bidirectional text and offscreen `Layers` (opacity, blend mode, clip path, mask) round out the toolkit.
 - **Windows**: Win32; Vulkan, Direct3D 12 or Direct3D 11, else the software renderer presented with `StretchDIBits`.
