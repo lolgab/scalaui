@@ -53,7 +53,7 @@ object GpuBackend:
   /** Creates the best backend for the current OS: Metal on macOS, Vulkan (then Direct3D 12, then Direct3D 11) on Windows and Vulkan on Linux when a driver is present,
     * otherwise software rendering. `SCALAUI_SOFTWARE=1` forces the CPU renderer; `SCALAUI_BACKEND=vulkan|d3d12|d3d11|metal|software`
     * picks one explicitly (Vulkan also works on macOS through MoltenVK). The Direct3D backends are only used when Vulkan is missing
-    * or when asked for: neither has been run on real Windows yet.
+    * or when asked for (both draw correctly on WARP in CI; neither has run on a hardware GPU).
     */
   def create(window: scalaui.window.Window): GpuBackend =
     val b = choose(window)
