@@ -73,8 +73,5 @@ object GpuBackend:
       case _ =>
         Os.byOs(
           new MetalBackend(window),
-          // a Cosmopolitan build on Windows draws in software: Direct3D and Vulkan are called through COM tables and
-          // function pointers in Microsoft's calling convention, which only native Windows builds speak
-          if Os.isCosmo then new SoftwareBackend(window)
-          else vulkan.orElse(D3D12Backend.create(window)).orElse(D3D11Backend.create(window)).getOrElse(new SoftwareBackend(window)),
+          vulkan.orElse(D3D12Backend.create(window)).orElse(D3D11Backend.create(window)).getOrElse(new SoftwareBackend(window)),
           vulkan.getOrElse(new SoftwareBackend(window)))

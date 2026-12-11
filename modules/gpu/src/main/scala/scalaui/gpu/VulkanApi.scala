@@ -152,7 +152,7 @@ private[gpu] object VulkanApi:
   def open(): Option[VulkanApi] =
     import scala.scalanative.meta.LinktimeInfo
     val candidates =
-      if LinktimeInfo.isWindows then Seq("vulkan-1.dll")
+      if Os.runsOnWindows then Seq("vulkan-1.dll")
       else if Os.runsOnMac then Seq("libvulkan.1.dylib", "/opt/homebrew/lib/libvulkan.1.dylib", "/usr/local/lib/libvulkan.1.dylib", "libMoltenVK.dylib", "/opt/homebrew/lib/libMoltenVK.dylib")
       else Seq("libvulkan.so.1", "libvulkan.so")
     candidates.iterator.map(DynLib.open).find(_ != null).map(new VulkanApi(_))
