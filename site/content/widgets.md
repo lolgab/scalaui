@@ -70,6 +70,27 @@ ui.card("Settings") { c => c.toggleSwitch(enabled, "Enabled") }
 
 Both draw a frame sized from the previous frame, so the frame can lag one frame on first appearance.
 
+### columns and trailing
+
+```scala
+def columns(count: Int, gap: Double = style.itemSpacing.x * 2)(body: IndexedSeq[Ui] => Unit): Unit
+def columns(weights: Seq[Double], gap: Double)(body: IndexedSeq[Ui] => Unit): Unit
+def trailing(body: Ui => Unit): Unit
+def metric(label: String, value: String, delta: String = "", positive: Boolean = true): Unit
+```
+
+```scala
+ui.columns(4) { c =>
+  c(0).metric("Revenue", "$48,294", "+12.4%")
+  c(1).metric("Conversion", "3.42%", "-0.3%", positive = false)
+  // ...
+}
+ui.columns(Seq(2.0, 1.0), 16) { c => c(0).card("Chart") { /* ... */ }; c(1).card("Sources") { /* ... */ } }
+ui.toolbar() { bar => bar.heading("Overview"); bar.trailing { r => r.searchBox(query); r.primaryButton("New") } }
+```
+
+`columns` splits the remaining width into equal (or weighted) columns laid out top to bottom and takes the height of the tallest. `trailing` lays a row out against the right edge (toolbar actions, a right-aligned amount in a table cell); its width comes from the previous frame. `metric` is a dashboard key figure: caption, large value and a green or red change badge. `examples/src/main/scala/Showcase.scala` (`demo showcase`, and `demo screenshot <file.png>` to render it without a window) puts them together.
+
 ### Panels and bars
 
 ```scala
@@ -318,7 +339,7 @@ if ui.navItem(Icons.home, "Home", selected = page.value == 0, badge = "3").click
 def slider(value: Var[Double], min: Double, max: Double, label: String = ""): Response
 def dragValue(v: Var[Double], speed: Double = 0.1, min: Double = Double.NegativeInfinity,
               max: Double = Double.PositiveInfinity, suffix: String = ""): Response
-def progressBar(fraction: Double, width: Double = 200): Unit
+def progressBar(fraction: Double, width: Double = 200, showText: Boolean = true): Unit
 def spinner(diameter: Double = 18): Unit
 ```
 

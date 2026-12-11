@@ -5,7 +5,7 @@ The goal is to build apps like [PhotoCraft](https://github.com/storytold/photocr
 [WordCraft](https://github.com/storytold/wordcraft) in Scala. Platform backends talk to the OS directly
 (Cocoa + Metal, Win32, the X11 wire protocol), so no `libX11`, GTK, SDL or zlib is linked.
 
-![widget gallery](docs/gallery.png)
+![a dashboard built with the stock widgets](docs/gallery.png)
 
 ## Rust stack → scalaui module
 
@@ -58,6 +58,8 @@ Windows and Linux binaries are built on their own OS (see the CI matrix).
 ```sh
 BIN=target/out/native0.5/scala-3.9.0/scalaui-examples/scalaui-examples
 $BIN                   # widget gallery
+$BIN showcase          # a product dashboard built from the stock widgets
+$BIN screenshot docs/gallery.png   # renders the dashboard without a window (the README and website image)
 $BIN canvas            # raw 2D renderer
 $BIN viewer photo.jpg  # image viewer: PNG/JPEG decode, wheel zoom, drag pan
 SCALAUI_SOFTWARE=1 $BIN   # force the CPU renderer on macOS

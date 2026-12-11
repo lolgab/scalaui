@@ -5,6 +5,8 @@ import scalaui.ui.*
 @main def demo(args: String*): Unit =
   if args.headOption.contains("damageBench") then return scalaui.examples.damageBench()
   if args.contains("canvas") then return canvasDemo()
+  if args.headOption.contains("showcase") then return App.run("Orbit", 1280, 820)(new Showcase)
+  if args.headOption.contains("screenshot") then return Showcase.screenshot(args.lift(1).getOrElse("showcase.png"))
   if args.headOption.contains("smoke") then return smoke(args.lift(1).flatMap(_.toIntOption).getOrElse(60))
   if args.headOption.contains("mpvgpu") then return mpvGpuDemo(args.lift(1), args.lift(2).flatMap(_.toIntOption).getOrElse(10), args.contains("software"))
   if args.headOption.contains("mpv") then return mpvDemo(args.lift(1))
