@@ -316,7 +316,6 @@ jobs:
         run: src/tools/win_tray_check.ps1 .\scalaui-demo.com
       - name: IME (Windows)
         if: always() && runner.os == 'Windows'
-        continue-on-error: true
         timeout-minutes: 15
         shell: powershell
         run: src/tools/win_ime_check.ps1 .\scalaui-demo.com

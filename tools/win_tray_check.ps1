@@ -12,7 +12,8 @@ $Scope = [System.Windows.Automation.TreeScope]
 $True_ = [System.Windows.Automation.Condition]::TrueCondition
 Add-Type -Namespace Win -Name Tray -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);'
 function Describe($e) { "{0} '{1}' id '{2}' class '{3}'" -f $e.Current.ControlType.ProgrammaticName, $e.Current.Name, $e.Current.AutomationId, $e.Current.ClassName }
-function FindIcon($root) { $root.FindAll($Scope::Descendants, $True_) | Where-Object { $_.Current.Name -like "scalaui smoke*" } | Select-Object -First 1 }
+# the notification-area button (not the taskbar button of the window, "scalaui smoke - 1 running window")
+function FindIcon($root) { $root.FindAll($Scope::Descendants, $True_) | Where-Object { $_.Current.Name -eq "scalaui smoke" -and $_.Current.AutomationId -ne "" -and $_.Current.ClassName -like "SystemTray*" } | Select-Object -First 1 }
 
 $log = "tray-smoke.txt"
 $p = Start-Process -FilePath $Exe -ArgumentList "smoke", "900" -PassThru -NoNewWindow -RedirectStandardOutput $log
