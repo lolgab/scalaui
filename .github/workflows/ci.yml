@@ -145,7 +145,6 @@ jobs:
       # the native menu as the native UI Automation client (with Windows' own Win32 proxies) sees it
       - name: UI Automation menu probe (Windows)
         if: always() && runner.os == 'Windows'
-        continue-on-error: true
         shell: pwsh
         run: |
           clang++ tools/uia_menu_probe.cpp -o uia_menu_probe.exe -lole32 -loleaut32 -luser32

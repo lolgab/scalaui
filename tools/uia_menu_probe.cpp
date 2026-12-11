@@ -2,7 +2,8 @@
 // (IUIAutomation, with UIAutomationCore's own Win32 proxies; the .NET client on CI runners shows no standard Win32
 // parts). Run `<app> smoke 900` first, then this. It dumps the window's raw tree, opens File with
 // WM_SYSCOMMAND(SC_KEYMENU, 'f') as Alt+F does, prints the focused element and the open popup's items, and invokes Open.
-// Exit code 0 when the menu bar, the popup's "Open" item and focus on it were all seen.
+// Exit code 0 when the app's elements, the menu bar, the popup's "Open" item and focus on a menu item were all seen,
+// and the window's children are not another window.
 //
 //   clang++ tools/uia_menu_probe.cpp -o uia_menu_probe.exe -lole32 -loleaut32 -luser32
 #include <windows.h>
@@ -105,7 +106,9 @@ int main() {
     IUIAutomationElement *focused = NULL;
     uia->GetFocusedElement(&focused);
     printf("probe: focused while File is open: %s\n", describe(focused).c_str());
-    bool focusOnOpen = focused && nameStarts(focused, "Open");
+    CONTROLTYPEID focusType = 0;
+    if (focused) focused->get_CurrentControlType(&focusType);
+    bool focusOnMenu = focusType == UIA_MenuItemControlTypeId; // File in the bar, or an item of the popup
     bool openSeen = false;
     if (popup) {
         IUIAutomationElement *menu = NULL;
@@ -133,7 +136,19 @@ int main() {
         }
     } else printf("probe: no popup menu window\n");
     if (!openSeen) PostMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0); // close the menu if it is still open
-    printf("probe: elements %s, menu bar %s, Open in the popup %s, focus on Open %s\n", content ? "yes" : "no",
-           menuBar || menuBarControl ? "yes" : "no", openSeen ? "yes" : "no", focusOnOpen ? "yes" : "no");
-    return content && (menuBar || menuBarControl) && openSeen && focusOnOpen ? 0 : 1;
+    // the app's root must merge with the window (not show up again inside it, see scalaui_uia.c)
+    bool nested = false;
+    {
+        IUIAutomationElement *c = NULL;
+        control->GetFirstChildElement(win, &c);
+        while (c) {
+            CONTROLTYPEID t = 0; c->get_CurrentControlType(&t);
+            if (t == UIA_WindowControlTypeId) nested = true;
+            IUIAutomationElement *next = NULL; control->GetNextSiblingElement(c, &next); c->Release(); c = next;
+        }
+    }
+    printf("probe: elements %s, menu bar %s, Open in the popup %s, focus on a menu item %s, root nested in the window %s\n",
+           content ? "yes" : "no", menuBar || menuBarControl ? "yes" : "no", openSeen ? "yes" : "no", focusOnMenu ? "yes" : "no",
+           nested ? "yes" : "no");
+    return content && (menuBar || menuBarControl) && openSeen && focusOnMenu && !nested ? 0 : 1;
 }
