@@ -34,10 +34,12 @@ $f.Add_MouseDown({
     [void]$files.Add("C:\Windows\win.ini")
     $data = New-Object System.Windows.Forms.DataObject
     $data.SetFileDropList($files)
-    [void]$f.DoDragDrop($data, [System.Windows.Forms.DragDropEffects]::Copy)
+    $r = $f.DoDragDrop($data, [System.Windows.Forms.DragDropEffects]::Copy)
+    Set-Content -Path (Join-Path $env:TEMP "drag-result.txt") -Value "DoDragDrop returned $r"
 })
 [System.Windows.Forms.Application]::Run($f)
 '@
+Remove-Item (Join-Path $env:TEMP "drag-result.txt") -ErrorAction SilentlyContinue
 $script = Join-Path $env:TEMP "drag-source.ps1"
 Set-Content -Path $script -Value $source
 
@@ -61,12 +63,19 @@ for ($k = 1; $k -le 20; $k++) {
     Start-Sleep -Milliseconds 50
 }
 Start-Sleep -Milliseconds 300
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$bmp = New-Object System.Drawing.Bitmap $r.Width, $r.Height
+[System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size)
+$bmp.Save("shot-drop.png")
 [Win.Mouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero) # LEFTUP: drop
 Start-Sleep -Milliseconds 500
 $src.Kill()
 $p.WaitForExit()
 $out = Get-Content $log
-$out | Select-String "Files|smoke: done" | ForEach-Object { Write-Host $_ }
+$result = Join-Path $env:TEMP "drag-result.txt"
+Write-Host "drop: source: $(if (Test-Path $result) { Get-Content $result } else { 'no drag started' })"
+$out | Select-String "smoke:   |smoke: done" | ForEach-Object { Write-Host "drop: $_" }
 if (-not ($out | Select-String -Quiet "FilesDropped\(.*win\.ini")) { Write-Host "drop: FAIL no FilesDropped with win.ini"; exit 1 }
 Write-Host "drop: ok"
 exit 0
