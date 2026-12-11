@@ -23,10 +23,26 @@ for _ in range(50):
     time.sleep(0.2)
 assert app, "scalaui application not found on the accessibility bus"
 print("app:", app.get_name(), "role:", app.get_role_name())
-nodes = walk(app)
+def find_button(nodes):
+    return next((n for _, n in nodes if n.get_role_name() == "push button" and n.get_name() == "Click me"), None)
+# the app publishes its tree once its first frames are laid out: wait for it, as a screen reader's cache would
+button = None
+for attempt in range(10):
+    nodes = walk(app)
+    button = find_button(nodes)
+    if button: break
+    time.sleep(1)
+if not button:
+    # libatspi's cache follows the app's children-changed signals: a tree that only appears after clearing it means
+    # the signals left it stale (which Orca would also see)
+    app.clear_cache()
+    nodes = walk(app)
+    stale = find_button(nodes) is not None
+    for d, n in nodes[:16]:
+        print("  " * d, n.get_role_name(), repr(n.get_name()))
+    assert not stale, "button 'Click me' only appears after clearing libatspi's cache: children-changed signals left it stale"
 for d, n in nodes[:14]:
     print("  " * d, n.get_role_name(), repr(n.get_name()))
-button = next((n for _, n in nodes if n.get_role_name() == "push button" and n.get_name() == "Click me"), None)
 assert button, "button 'Click me' missing"
 ext = button.get_component_iface().get_extents(Atspi.CoordType.WINDOW)
 print("button extents:", ext.x, ext.y, ext.width, ext.height)
