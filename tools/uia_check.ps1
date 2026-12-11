@@ -98,6 +98,13 @@ for ($i = 0; $i -lt 25 -and -not $open; $i++) {
         if ($open) { break }
     }
 }
+# what a screen reader sees while the menu is open: the focused element (Narrator follows focus), the desktop's windows
+# and the raw children of ours
+function Describe($e) { if ($e) { "{0} '{1}' class '{2}'" -f $e.Current.ControlType.ProgrammaticName, $e.Current.Name, $e.Current.ClassName } else { "none" } }
+Write-Host "uia: focused while the menu is open: $(Describe ([System.Windows.Automation.AutomationElement]::FocusedElement))"
+foreach ($top in $A::RootElement.FindAll($Scope::Children, [System.Windows.Automation.Condition]::TrueCondition)) { Write-Host "uia: top-level $(Describe $top)" }
+$raw = [System.Windows.Automation.TreeWalker]::RawViewWalker
+for ($c = $raw.GetFirstChild($win); $c; $c = $raw.GetNextSibling($c)) { Write-Host "uia: raw child $(Describe $c)" }
 if ($open) {
     $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 } else {
