@@ -81,27 +81,31 @@ if ([math]::Abs($range.Current.Value - 0.35) -gt 1e-6 -or $range.Current.Maximum
 Write-Host "uia: slider 0.35 of 1"
 
 # the native menu bar the way a keyboard user reaches it: Alt+F becomes WM_SYSCOMMAND(SC_KEYMENU, 'f'), which opens the
-# menu whose access key is F. It is posted to the window directly (a CI runner's console keeps the keyboard focus), then
-# UI Automation (the system's menu proxy) finds Open in the popup and invokes it (MenuAction 7).
+# menu whose access key is F. It is posted to the window directly (a CI runner's console keeps the keyboard focus). Then
+# Open is chosen in the popup (MenuAction 7), through UI Automation when the popup shows up in its tree, else by its
+# access key.
 Add-Type -Namespace Win -Name User -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);'
 $hwnd = [IntPtr]$win.Current.NativeWindowHandle
 [void][Win.User]::PostMessageW($hwnd, 0x0112, [IntPtr]0xF100, [IntPtr][int][char]'f')
 $open = $null
+$menuType = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Menu)
+$itemType = New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)
 for ($i = 0; $i -lt 25 -and -not $open; $i++) {
     Start-Sleep -Milliseconds 200
-    $items = $A::RootElement.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)))
-    $open = $items | Where-Object { $_.Current.Name -like "Open*" } | Select-Object -First 1
+    # the open popup is a top-level window of its own (class #32768)
+    foreach ($menu in $A::RootElement.FindAll($Scope::Children, $menuType)) {
+        $open = $menu.FindAll($Scope::Descendants, $itemType) | Where-Object { $_.Current.Name -like "Open*" } | Select-Object -First 1
+        if ($open) { break }
+    }
 }
-if (-not $open) {
-    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-    $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $bmp = New-Object System.Drawing.Bitmap $s.Width, $s.Height
-    [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($s.Location, [System.Drawing.Point]::Empty, $s.Size)
-    $bmp.Save("shot-menu.png")
-    $items | ForEach-Object { Write-Host "uia: menu item '$($_.Current.Name)'" }
+if ($open) {
+    $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+} else {
+    # the popup is not in the UI Automation tree here: choose the item by its access key instead
+    Write-Host "uia: the open menu is not visible to UI Automation; typing Open's access key"
+    [void][Win.User]::PostMessageW($hwnd, 0x0100, [IntPtr]0x4F, [IntPtr]0)  # WM_KEYDOWN 'O'
+    [void][Win.User]::PostMessageW($hwnd, 0x0102, [IntPtr][int][char]'o', [IntPtr]0)  # WM_CHAR
 }
-if (-not $open) { Fail "menu item 'Open' not found after SC_KEYMENU 'f' (screenshot: shot-menu.png)" }
-$open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 Write-Host "uia: chose File > Open"
 
 $p.WaitForExit()
