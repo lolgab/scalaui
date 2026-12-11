@@ -157,7 +157,7 @@ void scalaui_cosmo_filter_exceptions(void) {
     for (int i = 0; i < n; i++) remove(ours[i]);
 
     // Windows only dispatches an exception to handlers whose frames lie within the thread's stack bounds (TEB
-    // StackLimit..StackBase). Cosmopolitan runs main on a stack of its own, outside the bounds Windows set up, so a DLL's
+    // StackLimit..StackBase, DeallocationStack). Cosmopolitan runs main on a stack of its own, outside the bounds Windows set up, so a DLL's
     // exception would count as unhandled: the bounds are moved to the stack this thread is on.
     typedef struct { char *base, *allocationBase; uint32_t allocationProtect; uint16_t partition; size_t size; uint32_t state, protect, type; } Mbi;
     size_t (__attribute__((ms_abi)) *query)(const void *, Mbi *, size_t) = GetProcAddress(k32, "VirtualQuery");
@@ -168,8 +168,10 @@ void scalaui_cosmo_filter_exceptions(void) {
     if (query && query(sp, &m, sizeof m) && !(sp >= *stackLimit && sp < *stackBase)) {
         char *lo = m.allocationBase, *hi = m.base + m.size;
         while (query(hi, &m, sizeof m) && m.allocationBase == lo) hi = m.base + m.size;
-        if (debug) fprintf(stderr, "scalaui: exception filter: stack %p-%p, thread bounds were %p-%p\n", (void *)lo, (void *)hi, (void *)*stackLimit, (void *)*stackBase);
-        *stackLimit = lo; *stackBase = hi;
+        char **deallocation = (char **)(teb + 0x1478); // TEB.DeallocationStack: the low end GetCurrentThreadStackLimits reports
+        if (debug) fprintf(stderr, "scalaui: exception filter: stack %p-%p, thread bounds were %p-%p (deallocation %p)\n", (void *)lo,
+                           (void *)hi, (void *)*stackLimit, (void *)*stackBase, (void *)*deallocation);
+        *stackLimit = lo; *stackBase = hi; *deallocation = lo; // as SwitchToFiber sets them
     }
     if (debug) {
         void *(__attribute__((ms_abi)) *stdHandle)(uint32_t) = GetProcAddress(k32, "GetStdHandle");
