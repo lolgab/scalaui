@@ -61,7 +61,7 @@ void *scalaui_cosmo_wndproc_ptr(void) { return (void *)scalaui_cosmo_wndproc; }
 // structured exception handler. Exceptions that a DLL raises and catches itself (Direct3D's C++ exceptions, RPC
 // errors in UI Automation, shell extensions in file dialogs) then end the program as SIGSEGV. This replaces
 // Cosmopolitan's handlers with one that hands them only the exceptions raised in this executable's code; the others
-// go on to the DLLs' own handlers. The handler list is ntdll's: each entry starts with its list links and holds its
+// go on to the DLLs' own handlers, which also needs the thread's stack bounds fixed (below). The handler list is ntdll's: each entry starts with its list links and holds its
 // handler EncodePointer-ed, found here by decoding the entry's fields. Nothing is changed unless that all checks out.
 #include <stdint.h>
 #include <stdio.h>
@@ -113,13 +113,6 @@ static int scalaui_image_range(int64_t module, char **lo, char **hi) {
     return 1;
 }
 
-static void (__attribute__((ms_abi)) *scalaui_debug_string)(const char *);
-static void (__attribute__((ms_abi)) *scalaui_switch_fiber)(void *);
-static void *scalaui_main_fiber;
-static __attribute__((ms_abi)) uint32_t scalaui_noop_thread(void *arg) { (void)arg; return 0; }
-static __attribute__((ms_abi)) uint32_t scalaui_selftest_thread(void *arg) { (void)arg; scalaui_debug_string("scalaui"); return 0; }
-static __attribute__((ms_abi)) void scalaui_selftest_fiber(void *arg) { (void)arg; scalaui_debug_string("scalaui"); scalaui_switch_fiber(scalaui_main_fiber); }
-
 // Called by Win32Window before it opens a window (once), on the thread that runs the UI: after the constructors, as
 // Cosmopolitan installs __sig_crash from one of them.
 void scalaui_cosmo_filter_exceptions(void) {
@@ -138,19 +131,12 @@ void scalaui_cosmo_filter_exceptions(void) {
         if (debug) fprintf(stderr, "scalaui: exception filter: functions or images not found\n");
         return;
     }
-    if (debug) fprintf(stderr, "scalaui: exception filter: image %p-%p, ntdll %p-%p, handlers %p %p\n", (void *)scalaui_image_lo,
-                       (void *)scalaui_image_hi, (void *)ntLo, (void *)ntHi, (void *)scalaui_cosmo_veh, (void *)scalaui_cosmo_filter_exceptions);
     // a probe entry, first in the list: the entries after it up to the list head (in ntdll) are the earlier handlers
     void *probe = add(1, (void *)scalaui_cosmo_veh);
     if (!probe) return;
     void *ours[8]; int n = 0;
     scalaui_veh_fn first = NULL;
     for (char *e = *(char **)probe; e && !(e >= ntLo && e < ntHi) && n < 8; e = *(char **)e) {
-        if (debug) {
-            fprintf(stderr, "scalaui: exception filter: entry %p:", (void *)e);
-            for (int off = 0; off <= 48; off += 8) fprintf(stderr, " %p->%p", *(void **)(e + off), decode(*(void **)(e + off)));
-            fprintf(stderr, "\n");
-        }
         for (int off = 16; off <= 64; off += 8) {
             char *h = decode(*(void **)(e + off));
             if (h >= scalaui_image_lo && h < scalaui_image_hi) {   // a handler of this executable: Cosmopolitan's
@@ -160,14 +146,15 @@ void scalaui_cosmo_filter_exceptions(void) {
             }
         }
     }
-    if (debug) fprintf(stderr, "scalaui: exception filter: probe %p, %d handler(s) of this executable, first %p\n", probe, n, (void *)first);
+    if (debug) fprintf(stderr, "scalaui: exception filter: replaced %d handler(s) of this executable\n", n);
     if (!first) { remove(probe); return; }
     scalaui_cosmo_crash = first;
     for (int i = 0; i < n; i++) remove(ours[i]);
 
     // Windows only dispatches an exception to handlers whose frames lie within the thread's stack bounds (TEB
-    // StackLimit..StackBase, DeallocationStack). Cosmopolitan runs main on a stack of its own, outside the bounds Windows set up, so a DLL's
-    // exception would count as unhandled: the bounds are moved to the stack this thread is on.
+    // StackLimit..StackBase). Cosmopolitan runs main on a stack of its own, and the TEB still describes the small one
+    // Windows started the thread on, so every exception raised there counted as unhandled: the bounds are moved to the
+    // stack this thread is on, as SwitchToFiber does.
     typedef struct { char *base, *allocationBase; uint32_t allocationProtect; uint16_t partition; size_t size; uint32_t state, protect, type; } Mbi;
     size_t (__attribute__((ms_abi)) *query)(const void *, Mbi *, size_t) = GetProcAddress(k32, "VirtualQuery");
     // the TEB through NtQueryInformationThread(ThreadBasicInformation): Cosmopolitan rewrites %gs-relative loads in its
@@ -183,10 +170,10 @@ void scalaui_cosmo_filter_exceptions(void) {
     if (query && query(sp, &m, sizeof m) && !(sp >= *stackLimit && sp < *stackBase)) {
         char *lo = m.allocationBase, *hi = m.base + m.size;
         while (query(hi, &m, sizeof m) && m.allocationBase == lo) hi = m.base + m.size;
-        char **deallocation = (char **)(teb + 0x1478); // TEB.DeallocationStack: the low end GetCurrentThreadStackLimits reports
+        char **deallocation = (char **)(teb + 0x1478); // TEB.DeallocationStack
         if (debug) fprintf(stderr, "scalaui: exception filter: stack %p-%p, thread bounds were %p-%p (deallocation %p)\n", (void *)lo,
                            (void *)hi, (void *)*stackLimit, (void *)*stackBase, (void *)*deallocation);
-        *stackLimit = lo; *stackBase = hi; *deallocation = lo; // as SwitchToFiber sets them
+        *stackLimit = lo; *stackBase = hi; *deallocation = lo;
     }
     if (debug) {
         void *(__attribute__((ms_abi)) *stdHandle)(uint32_t) = GetProcAddress(k32, "GetStdHandle");
@@ -194,31 +181,10 @@ void scalaui_cosmo_filter_exceptions(void) {
         scalaui_veh_limits = GetProcAddress(k32, "GetCurrentThreadStackLimits");
         scalaui_veh_stderr = stdHandle((uint32_t)-12); // STD_ERROR_HANDLE
         scalaui_veh_write = GetProcAddress(k32, "WriteFile");
-        // exceptions that kernel32 raises and handles itself: these must come back, not end the program
-        int (__attribute__((ms_abi)) *badRead)(const void *, size_t) = GetProcAddress(k32, "IsBadReadPtr");
+        // OutputDebugString raises an exception and handles it itself: it must return, not end the program
         void (__attribute__((ms_abi)) *debugString)(const char *) = GetProcAddress(k32, "OutputDebugStringA");
-        fprintf(stderr, "scalaui: exception filter: self-test IsBadReadPtr(NULL) = %d\n", badRead(NULL, 1));
-        scalaui_debug_string = debugString;
-        // on a fiber (a stack Windows allocated, on this thread)
-        void *(__attribute__((ms_abi)) *toFiber)(void *) = GetProcAddress(k32, "ConvertThreadToFiber");
-        void *(__attribute__((ms_abi)) *newFiber)(size_t, void *, void *) = GetProcAddress(k32, "CreateFiber");
-        scalaui_switch_fiber = GetProcAddress(k32, "SwitchToFiber");
-        int (__attribute__((ms_abi)) *toThread)(void) = GetProcAddress(k32, "ConvertFiberToThread");
-        scalaui_main_fiber = toFiber(NULL);
-        scalaui_switch_fiber(newFiber(0, (void *)scalaui_selftest_fiber, NULL));
-        toThread();
-        fprintf(stderr, "scalaui: exception filter: self-test OutputDebugString on a fiber returned\n");
-        // on a thread of Windows' own
-        void *(__attribute__((ms_abi)) *newThread)(void *, size_t, void *, void *, uint32_t, uint32_t *) = GetProcAddress(k32, "CreateThread");
-        uint32_t (__attribute__((ms_abi)) *wait)(void *, uint32_t) = GetProcAddress(k32, "WaitForSingleObject");
-        fprintf(stderr, "scalaui: exception filter: self-test starting a Windows thread\n");
-        void *noop = newThread(NULL, 0, (void *)scalaui_noop_thread, NULL, 0, NULL);
-        wait(noop, 0xffffffff);
-        fprintf(stderr, "scalaui: exception filter: self-test an empty Windows thread ran\n");
-        wait(newThread(NULL, 0, (void *)scalaui_selftest_thread, NULL, 0, NULL), 0xffffffff);
-        fprintf(stderr, "scalaui: exception filter: self-test OutputDebugString on a Windows thread returned\n");
         debugString("scalaui");
-        fprintf(stderr, "scalaui: exception filter: self-test OutputDebugString on this stack returned\n");
+        fprintf(stderr, "scalaui: exception filter: self-test passed (an exception raised and handled in kernelbase)\n");
     }
 }
 #else

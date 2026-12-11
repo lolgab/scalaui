@@ -130,11 +130,27 @@ jobs:
           else cp "$d/scalaui-examples" "dist/scalaui-examples-$os"; fi
           ls -l dist
 
-      # a UI Automation client (what screen readers use) reads and drives the example's accessibility tree
-      - name: UI Automation (Windows)
+      # each GPU backend must draw the frame (Direct3D on WARP: the runner has no GPU), checked on screen
+      - name: GPU backends (Windows)
         if: runner.os == 'Windows'
         shell: powershell
+        run: tools/win_backends.ps1 (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
+
+      # a UI Automation client (what screen readers use) reads and drives the example's accessibility tree
+      - name: UI Automation (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: powershell
         run: tools/uia_check.ps1 (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
+
+      - name: Screenshots (Windows)
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-shots
+          path: |
+            shot-*.png
+            smoke-*.txt
+          if-no-files-found: ignore
 
       - uses: actions/upload-artifact@v4
         with:
@@ -200,30 +216,16 @@ jobs:
           $code = $LASTEXITCODE
           Write-Host $out
           if ($code -ne 0) { Write-Host ("smoke exit code: 0x{0:x8}" -f $code); exit 1 }
-          # the runner has no GPU: Direct3D runs on WARP; a software fallback means the COM calls failed
-          if ($out -match "smoke: gpu SoftwareBackend") { echo "default backend fell back to software"; exit 1 }
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          foreach ($b in "d3d12", "d3d11", "vulkan") {
-            $env:SCALAUI_BACKEND = $b
-            # a longer run, with a screenshot of the runner's screen while it draws
-            $p = Start-Process -FilePath .\scalaui-demo.com -ArgumentList "smoke", "300" -PassThru -NoNewWindow -RedirectStandardOutput "smoke-$b.txt"
-            $null = $p.Handle
-            Start-Sleep -Seconds 3
-            $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-            $bmp = New-Object System.Drawing.Bitmap $r.Width, $r.Height
-            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size)
-            $bmp.Save("shot-$b.png")
-            $p.WaitForExit()
-            Get-Content "smoke-$b.txt"
-            if ($p.ExitCode -ne 0) { echo "$b exited with $($p.ExitCode)"; exit 1 }
-            $want = @{ d3d12 = "D3D12Backend"; d3d11 = "D3D11Backend"; vulkan = "" }[$b]
-            if ($want -and -not (Select-String -Quiet -Path "smoke-$b.txt" -Pattern "smoke: gpu $want")) { echo "$b not used"; exit 1 }
-          }
       - uses: actions/checkout@v4
         if: runner.os == 'Windows'
         with: { path: src, sparse-checkout: tools }
-      - name: UI Automation (Windows)
+      # each GPU backend must draw the frame (Direct3D on WARP: the runner has no GPU), checked on screen
+      - name: GPU backends (Windows)
         if: runner.os == 'Windows'
+        shell: powershell
+        run: src/tools/win_backends.ps1 .\scalaui-demo.com
+      - name: UI Automation (Windows)
+        if: always() && runner.os == 'Windows'
         shell: powershell
         run: src/tools/uia_check.ps1 .\scalaui-demo.com
       - name: Screenshots (Windows)
