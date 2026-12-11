@@ -26,7 +26,7 @@ The goal is to build apps like [PhotoCraft](https://github.com/storytold/photocr
 | usvg / resvg                                  | `svg`       | SVG: CSS, text, gradients, patterns, clip/mask, markers, images, filters (93% of resvg's suite within tolerance) |
 | quick-xml, zip, cfb (OPC/docx container) | `docx` | zip + xml package reader/writer (document model todo) |
 | naga                                          | `shader`    | todo |
-| wgpu                                          | `gpu`       | `Canvas` 2D renderer; Metal (macOS), Vulkan (Linux, Windows, and macOS via MoltenVK), Direct3D 11 (Windows, opt-in until run on real hardware) and a CPU `SoftwareBackend` fallback |
+| wgpu                                          | `gpu`       | `Canvas` 2D renderer; Metal (macOS), Vulkan (Linux, Windows, and macOS via MoltenVK), Direct3D 12 and 11 (Windows) and a CPU `SoftwareBackend` fallback |
 | winit                                         | `window`    | macOS (Cocoa), Windows (Win32), Linux/BSD (X11 over a Unix socket) |
 | rfd                                           | `dialogs`   | macOS and Windows native dialogs; `ui.FileDialog` in-app picker for Linux |
 | arboard                                       | `clipboard` | macOS, Windows and X11 (selection protocol) text |
@@ -85,8 +85,8 @@ import scalaui.ui.*
 - **Windows accessibility**: `scalaui_uia.c` implements the UI Automation provider interfaces (window root, children with names,
   control types, bounds, states, Invoke/Toggle/Value/RangeValue patterns) in C, because UIA calls providers from RPC threads
   the Scala runtime does not know. Checked with Wine's UIA client (`tools/uia_client.cpp`): the tree, names, control types and
-  bounding rectangles come through; pattern invocation could not be exercised (Wine stubs `GetCurrentPattern`). Text fields add
-  TextPattern/ValuePattern (compile-checked with mingw only).
+  bounding rectangles come through. In CI on real Windows, `tools/uia_check.ps1` (the .NET UI Automation client) also invokes a
+  button and reads, sets and selects a text field's text through ValuePattern and TextPattern, for native and Cosmopolitan builds.
 - **Wayland**: `WaylandWindow` speaks the protocol directly (xdg-shell, wl_shm, seat, data device for clipboard and
   drag-and-drop, server-side decorations, fractional scaling, cursor-shape, text-input-v3); keys use the compositor's XKB
   keymap (`XkbKeymap`, keysym names from `tools/gen_keysyms.py`). Used when `WAYLAND_DISPLAY` is set (`SCALAUI_X11=1` forces X11).
@@ -110,10 +110,9 @@ import scalaui.ui.*
   loads. The Vulkan backend loads the system loader at run time (nothing linked), renders with 4x MSAA into an offscreen
   image and hands the pixels to `Window.present`, so it needs no window-system integration and works with the pure-Scala
   X11 client. Struct layouts come from `tools/gen_vk_layout.py`, SPIR-V from `tools/gen_shaders.sh`. It is tested against
-  the software renderer (`VulkanSuite`, MoltenVK on macOS) and a Windows build runs it under Wine. `D3D12Backend` (Windows,
-  hand-written COM vtables, flip-model swap chain, HLSL via d3dcompiler) is **unverified on real hardware**: it runs the demo
-  under Wine's vkd3d on MoltenVK with output matching the software renderer, but has never run on a Windows GPU, so Windows
-  tries Vulkan first, then D3D12, then D3D11. Force a backend with
+  the software renderer (`VulkanSuite`, MoltenVK on macOS) and a Windows build runs it under Wine. `D3D12Backend` and
+  `D3D11Backend` (hand-written COM vtables, HLSL via d3dcompiler) draw correctly on WARP in CI on Windows Server 2025, checked
+  on screen by `tools/win_backends.ps1`; neither has run on a hardware GPU. Windows tries Vulkan first, then D3D12, then D3D11. Force a backend with
   `SCALAUI_BACKEND=vulkan|d3d12|d3d11|metal|software`. Windows cross-build from macOS: `SCALAUI_WIN_CROSS=<mingw sysroot> sbt --server examples/nativeLink`.
 - **macOS**: Cocoa/Metal are reached through the Objective-C runtime; frameworks are `dlopen`ed, so no
   `-framework` flags are needed. Scala Native cannot pass structs by value, so the few calls that do go
@@ -126,7 +125,7 @@ import scalaui.ui.*
   not been run, and have no screen-reader bridge yet (except Linux, below). Native menu bars (`App.run(menuBar = ...)`; macOS and Windows, with
   a drawn fallback elsewhere), PNG clipboard images, `Platform.print`, tray icons, INCR clipboard transfers on X11, OpenType features per text span, visual caret
   movement in bidirectional text and offscreen `Layers` (opacity, blend mode, clip path, mask) round out the toolkit.
-- **Windows**: Win32 with `StretchDIBits` presentation of the software renderer.
+- **Windows**: Win32; Vulkan, Direct3D 12 or Direct3D 11, else the software renderer presented with `StretchDIBits`.
 - **Damage rectangles**: `App` redraws and presents only the region that changed between frames (tile hashes of the draw output); every GPU backend and `Window.present` accept a dirty rectangle, with results identical to a full redraw. See `site/content/performance.md`.
 - **Linux/BSD**: a small X11 client (handshake, `~/.Xauthority`, CreateWindow, PutImage, keymap) written
   against the protocol spec; works on Wayland through XWayland. There is no window-manager decoration
