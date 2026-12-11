@@ -244,6 +244,11 @@ jobs:
         if: always() && runner.os == 'Windows'
         shell: powershell
         run: src/tools/uia_check.ps1 .\scalaui-demo.com
+      - name: Win32 menu reference (Windows, diagnostic)
+        if: always() && runner.os == 'Windows'
+        continue-on-error: true
+        shell: powershell
+        run: src/tools/win_menu_reference.ps1
       - name: Screenshots (Windows)
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v4
