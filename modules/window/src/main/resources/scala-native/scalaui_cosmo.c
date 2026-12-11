@@ -89,8 +89,8 @@ static int scalaui_image_range(int64_t module, char **lo, char **hi) {
     return 1;
 }
 
-// Called by Win32Window before it opens a window (once): after the constructors, as Cosmopolitan installs __sig_crash
-// from one of them.
+// Called by Win32Window before it opens a window (once), on the thread that runs the UI: after the constructors, as
+// Cosmopolitan installs __sig_crash from one of them.
 void scalaui_cosmo_filter_exceptions(void) {
     static int done = 0;
     if (done || !(__hostos & 4)) return; // _HOSTWINDOWS
@@ -133,6 +133,22 @@ void scalaui_cosmo_filter_exceptions(void) {
     if (!first) { remove(probe); return; }
     scalaui_cosmo_crash = first;
     for (int i = 0; i < n; i++) remove(ours[i]);
+
+    // Windows only dispatches an exception to handlers whose frames lie within the thread's stack bounds (TEB
+    // StackLimit..StackBase). Cosmopolitan runs main on a stack of its own, outside the bounds Windows set up, so a DLL's
+    // exception would count as unhandled: the bounds are moved to the stack this thread is on.
+    typedef struct { char *base, *allocationBase; uint32_t allocationProtect; uint16_t partition; size_t size; uint32_t state, protect, type; } Mbi;
+    size_t (__attribute__((ms_abi)) *query)(const void *, Mbi *, size_t) = GetProcAddress(k32, "VirtualQuery");
+    char *sp = __builtin_frame_address(0), *teb;
+    __asm__("mov %%gs:0x30, %0" : "=r"(teb)); // NT_TIB.Self
+    char **stackBase = (char **)(teb + 8), **stackLimit = (char **)(teb + 16);
+    Mbi m;
+    if (query && query(sp, &m, sizeof m) && !(sp >= *stackLimit && sp < *stackBase)) {
+        char *lo = m.allocationBase, *hi = m.base + m.size;
+        while (query(hi, &m, sizeof m) && m.allocationBase == lo) hi = m.base + m.size;
+        if (debug) fprintf(stderr, "scalaui: exception filter: stack %p-%p, thread bounds were %p-%p\n", (void *)lo, (void *)hi, (void *)*stackLimit, (void *)*stackBase);
+        *stackLimit = lo; *stackBase = hi;
+    }
 }
 #else
 void *scalaui_cosmo_wndproc_ptr(void) { return NULL; }
