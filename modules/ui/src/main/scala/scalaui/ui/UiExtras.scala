@@ -85,11 +85,11 @@ extension (ui: Ui)
   /** A text run in the UI font for [[richText]]. */
   def span(text: String, bold: Boolean = false, italic: Boolean = false, color: Color = ui.style.text, size: Double = ui.style.fontSize,
       underline: Boolean = false, strike: Boolean = false, background: Color = Color.Transparent): Span =
-    Span(text, TextStyle(ctx.shaper(bold, italic, false), size, color, underline, strike, Option.when(background.a > 0)(background)))
+    Span(text, TextStyle(ctx.shaper(bold, italic, false), size, color, underline, strike, background))
 
   /** A text run in the monospace font for [[richText]]. */
   def codeSpan(text: String, color: Color = ui.style.text, size: Double = ui.style.monoSize, background: Color = Color.Transparent): Span =
-    Span(text, TextStyle(ctx.shaper(monospace = true), size, color, false, false, Option.when(background.a > 0)(background)))
+    Span(text, TextStyle(ctx.shaper(monospace = true), size, color, false, false, background))
 
   // --- tabs ---
 

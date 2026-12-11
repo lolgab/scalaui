@@ -10,8 +10,8 @@ description: An SVG renderer (usvg/resvg role) on the CPU rasterizer.
 
 ```scala
 val doc = SvgDocument.parse(svgText, SvgOptions(resourceDir = Some("assets")))
-val pm = doc.render(256, 256, Some(Color.White))   // fit into 256x256
-val pm2 = doc.renderScaled(2.0)                    // natural size x 2, canvas rounded up like resvg
+val pm = doc.render(256, 256, Color.White)   // fit into 256x256 on white
+val pm2 = doc.renderScaled(2.0)              // natural size x 2, transparent background, canvas rounded up like resvg
 ```
 
 ## Supported

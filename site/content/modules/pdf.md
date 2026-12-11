@@ -41,7 +41,7 @@ Coordinates are points, origin top left, y down. `PdfPage` and group/mask canvas
 | `save`, `restore`, `transform`, `clip`, `clipRect` | graphics state |
 | `group(opacity, blend, mask)(draw)` | isolated transparency group |
 | `withBlendMode(mode)(draw)`, `withOpacity`, `withMask(kind)(mask)(draw)` | blend modes and luminosity/alpha soft masks |
-| `PdfPage.link(rect, uri)`, `linkToPage(rect, PdfDestination)` | link annotations |
+| `PdfPage.link(rect, uri, altText = "")`, `linkToPage(rect, PdfDestination)` | link annotations (`altText` is the link's alternate description; empty means none) |
 
 Fonts: TrueType is subset-embedded (CIDFontType2); CFF OpenType embeds the CFF with unused charstrings emptied (CID-keyed charsets are rewritten so CID = GID). Document features: outlines (`Bookmark`), page labels, Info + XMP metadata, PDF/A-2b and PDF/A-2u (see below).
 

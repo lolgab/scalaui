@@ -27,9 +27,10 @@ Channels are straight (non-premultiplied) sRGB floats in `0..1`.
 | `Color.hex(s): Option[Color]` | parses `#rgb`, `#rrggbb` or `#rrggbbaa` |
 | `Color.Transparent`, `Black`, `White` | constants |
 | `c.withAlpha(a)` | copy with alpha |
+| `c.mix(other, t)` | moves towards `other` by `t` in 0..1 (straight RGBA interpolation) |
 | `c.toArgb: Int` | packed, clamped and rounded |
 | `c.premultiplied: PremulColor` | for compositing |
-| `Color.toHsv(c)` / `Color.fromHsv(h, s, v, a)` | hue in degrees, `s` and `v` in 0..1 |
+| `c.hsv` / `Color.fromHsv(h, s, v, a)` | `(hue, saturation, value)`: hue in degrees, `s` and `v` in 0..1 |
 | `Color.srgbToLinear(x)` / `linearToSrgb(x)` | transfer functions for one channel |
 
 ## PremulColor
@@ -49,9 +50,10 @@ val orange = Color.rgb8(255, 140, 0)
 val translucent = orange.withAlpha(0.5f)
 val over = translucent.premultiplied.over(Color.White.premultiplied).unpremultiplied
 
-val (h, s, v) = Color.toHsv(orange)
+val (h, s, v) = orange.hsv
 val shifted = Color.fromHsv((h + 30) % 360, s, v)
 
 val parsed = Color.hex("#7a5cff")      // Some(Color(...))
+val halfway = orange.mix(Color.White, 0.5)
 val lin = Color.srgbToLinear(0.5f)     // ~0.214
 ```

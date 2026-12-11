@@ -8,7 +8,7 @@ import scalaui.unicode.Bidi
 
 /** Per-run character style. `shaper` carries the font (and its fallbacks); `size` is in pixels. */
 final case class TextStyle(shaper: Shaper, size: Double, color: Color = Color.Black, underline: Boolean = false,
-    strikethrough: Boolean = false, background: Option[Color] = None, letterSpacing: Double = 0.0, baselineShift: Double = 0.0,
+    strikethrough: Boolean = false, background: Color = Color.Transparent, letterSpacing: Double = 0.0, baselineShift: Double = 0.0,
     features: Seq[FontFeature] = Nil, language: Option[String] = None)
 
 final case class Span(text: String, style: TextStyle)

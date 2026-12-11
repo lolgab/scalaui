@@ -121,13 +121,15 @@ final class Item(val title: String, val done: Var[Boolean] = Var(false))
   val draft = Var("")
   App.run("todo", 480, 600) { ui =>
     ui.heading("Todo")
-    var remove = -1
-    for (item, i) <- items.zipWithIndex do
-      ui.horizontal { h =>
-        h.checkbox(item.done, item.title)
-        if h.button("Delete").clicked then remove = i
+    var remove: Option[Item] = None
+    for item <- items do
+      ui.id(item) { row =>                      // widget state follows the item, not its position
+        row.horizontal { h =>
+          h.checkbox(item.done, item.title)
+          if h.button("Delete").clicked then remove = Some(item)
+        }
       }
-    if remove >= 0 then items.remove(remove)   // mutate after drawing
+    remove.foreach(items -= _)                  // mutate after drawing
     ui.horizontal { h =>
       h.textEdit(draft, hint = "New item")
       if h.button("Add").clicked && draft.value.nonEmpty then
@@ -137,7 +139,11 @@ final class Item(val title: String, val done: Var[Boolean] = Var(false))
   }
 ```
 
-State lives in `Var[T]` cells you own (`Var(0)`, `Var("text")`, `Var(true)`); widgets read and write `var.value`. Every widget returns a [`Response`](widgets.md#response) with `clicked`, `changed`, `hovered`, `dragged` and so on.
+State lives in `Var[T]` cells you own (`Var(0)`, `Var("text")`, `Var(true)`); widgets read and write `var.value`, and `count.update(_ + 1)` changes a value with a function. Every widget returns a [`Response`](widgets.md#response) with `clicked`, `changed`, `hovered`, `dragged` and so on.
+
+Widget state that persists between frames (open sections, scroll offsets, carets) is keyed by the widget's position in the frame. For lists whose items come and go, wrap each item in `ui.id(key)` as above so that state stays with its item.
+
+The API follows a few conventions: containers return what their body returns; optional styling has plain defaults taken from the style (`ui.label("Note", ui.style.warning)`, `ui.button("Add", icon = Icons.plus)`, no `Some(...)`); and selections are values rather than indices (a `comboBox` over `Seq[T]` takes a `Var[T]`, a `table` selects a row). The [widget reference](widgets.md#conventions) has the details.
 
 ### Layout
 
@@ -160,10 +166,10 @@ ui.horizontal { row =>
 ```scala
 App.run("themed", style = Style.Light) { ui => ... }                 // fixed
 App.run("auto", followSystemTheme = true) { ui => ... }              // follows the OS
-ui.ctx.style = Style.withAccent(Style.Dark, "#ff7a59")               // change at run time
+ui.ctx.style = Style.Dark.withAccent(Color.rgb8(255, 122, 89))       // change at run time
 ```
 
-`Style` is a case class of design tokens (colors, type sizes, spacing, rounding), so `ui.ctx.style = ui.style.copy(rounding = 10)` works too.
+`Color` comes from `scalaui.color` (`Color.hex("#ff7a59")` parses a hex string into an `Option[Color]`). `Style` is a case class of design tokens (colors, type sizes, spacing, rounding), so `ui.ctx.style = ui.style.copy(rounding = 10)` works too.
 
 ## Drawing without widgets
 

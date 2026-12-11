@@ -59,9 +59,9 @@ enum Event:
   case KeyUp(key: Key, mods: Modifiers)
   case TextInput(text: String)                                   // committed text, incl. IME, dead keys, emoji picker
   case Composition(text: String, cursorStart: Int, cursorLength: Int)   // in-progress IME text
-  case FilesHovered(paths: Seq[String], x: Double, y: Double)
+  case FilesHovered(paths: Seq[java.nio.file.Path], x: Double, y: Double)
   case FilesHoverCancelled
-  case FilesDropped(paths: Seq[String], x: Double, y: Double)
+  case FilesDropped(paths: Seq[java.nio.file.Path], x: Double, y: Double)
   case ThemeChanged(theme: Theme)
   case Focused(focused: Boolean)
   case ScaleChanged(scaleFactor: Double)
@@ -82,7 +82,7 @@ enum MenuEntry:
   case Submenu(title: String, entries: Seq[MenuEntry])
 ```
 
-Shortcuts are written like `"mod+shift+s"`: `mod` is Cmd on macOS and Ctrl elsewhere; `cmd`, `ctrl`, `alt` and `shift` are literal; the key is a character or one of `enter`, `tab`, `esc`, `delete`, `backspace`, `space`, `left`, `right`, `up`, `down`, `f1` to `f12`. Chosen items arrive as `Event.MenuAction(id)`.
+This is the low-level layer used by `setMenuBar` and `setTray`: items are numbered by you and chosen items arrive as `Event.MenuAction(id)`. Shortcuts are written like `"mod+shift+s"`: `mod` is Cmd on macOS and Ctrl elsewhere; `cmd`, `ctrl`, `alt` and `shift` are literal; the key is a character or one of `enter`, `tab`, `esc`, `delete`, `backspace`, `space`, `left`, `right`, `up`, `down`, `f1` to `f12`. With the `ui` module, application menus are written as `Menu`/`MenuItem` values with actions and passed to `App.run(menuBar = ...)`, which numbers the items and dispatches `MenuAction` itself (see the [widget reference](../widgets.md#application-menus-menu-menuitem-menuseparator)).
 
 ## Accessibility
 
@@ -92,7 +92,7 @@ Text-entry nodes carry `text = Some(AccessText(caret, selStart, selEnd, multilin
 
 ## Platform
 
-`Platform.openUrl(url)` opens a URL or file with the default application, `Platform.printers()` lists CUPS printers (empty on Windows) and `Platform.print(file, printer = None, copies = 1)` sends a document to the print command.
+`Platform.openUrl(url)` opens a URL or file with the default application, `Platform.printers()` lists CUPS printers (empty on Windows) and `Platform.print(file: java.nio.file.Path, printer: Option[String] = None, copies = 1)` sends a document to the print command.
 
 ## Example: a bare event loop
 

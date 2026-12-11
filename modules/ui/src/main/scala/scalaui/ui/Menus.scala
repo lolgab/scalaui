@@ -16,13 +16,17 @@ final class Menu private (val title: String, val entries: Seq[MenuNode]) extends
 object Menu:
   def apply(title: String)(entries: MenuNode*): Menu = new Menu(title, entries)
 
-/** A command: `action` runs when it is chosen, from the menu or with its `shortcut` (`"mod+s"`: Cmd on macOS, Ctrl elsewhere). */
-final class MenuItem private (val title: String, val shortcut: String, val enabled: Boolean, val checked: Boolean, val action: () => Unit)
+/** A command: `action` runs when it is chosen, from the menu or with its `shortcut` (`"mod+s"`: Cmd on macOS, Ctrl elsewhere).
+  * `enabled` and `checked` are re-evaluated every frame, so `checked = dark.value` keeps the check mark in step with `dark`.
+  */
+final class MenuItem private (val title: String, val shortcut: String, isEnabled: () => Boolean, isChecked: () => Boolean, val action: () => Unit)
     extends MenuNode:
+  def enabled: Boolean = isEnabled()
+  def checked: Boolean = isChecked()
   override def toString: String = s"MenuItem($title)"
 object MenuItem:
-  def apply(title: String, shortcut: String = "", enabled: Boolean = true, checked: Boolean = false)(action: => Unit): MenuItem =
-    new MenuItem(title, shortcut, enabled, checked, () => action)
+  def apply(title: String, shortcut: String = "", enabled: => Boolean = true, checked: => Boolean = false)(action: => Unit): MenuItem =
+    new MenuItem(title, shortcut, () => enabled, () => checked, () => action)
 
 /** A line between groups of items. */
 case object MenuSeparator extends MenuNode
