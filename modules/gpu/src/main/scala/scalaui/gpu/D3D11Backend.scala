@@ -95,10 +95,10 @@ final class D3D11Backend private (window: Window) extends GpuBackend:
   private def ensureTargets(w: Int, h: Int): Unit =
     if w != targetW || h != targetH then
       Zone {
-        if targetW != 0 then
-          Com.release(msaaView); Com.release(msaaTex)
-          // ResizeBuffers(count 0 = keep, w, h, DXGI_FORMAT_UNKNOWN, flags)
-          check(CFuncPtr.fromPtr[CFuncPtr6[P, CInt, CInt, CInt, CInt, CInt, CInt]](Com.method(swapChain, 13)).apply(swapChain, 0, w, h, 0, 0), "ResizeBuffers")
+        if targetW != 0 then { Com.release(msaaView); Com.release(msaaTex) }
+        // the back buffer must match the multisampled target (ResolveSubresource does nothing otherwise), also on the
+        // first frame: the swap chain is created at 16x16. ResizeBuffers(count 0 = keep, w, h, DXGI_FORMAT_UNKNOWN, flags)
+        check(CFuncPtr.fromPtr[CFuncPtr6[P, CInt, CInt, CInt, CInt, CInt, CInt]](Com.method(swapChain, 13)).apply(swapChain, 0, w, h, 0, 0), "ResizeBuffers")
         val d = z(44)
         d.i32(0, w); d.i32(4, h); d.i32(8, 1); d.i32(12, 1); d.i32(16, 87) // B8G8R8A8_UNORM
         d.i32(20, Samples); d.i32(28, 0); d.i32(32, 0x20) // DEFAULT, BIND_RENDER_TARGET
