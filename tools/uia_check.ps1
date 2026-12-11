@@ -81,19 +81,19 @@ $range = $slider.GetCurrentPattern([System.Windows.Automation.RangeValuePattern]
 if ([math]::Abs($range.Current.Value - 0.35) -gt 1e-6 -or $range.Current.Maximum -ne 1) { Fail "slider value $($range.Current.Value) of $($range.Current.Maximum)" }
 Write-Host "uia: slider 0.35 of 1"
 
-# the native menu bar, as Windows exposes it: expand File, invoke Open (MenuAction 7)
-$file = $win.FindFirst($Scope::Descendants, (New-Object System.Windows.Automation.AndCondition(
-    (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)),
-    (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, "File")))))
-if (-not $file) { Fail "menu item 'File' not found" }
-$file.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+# the native menu bar the way a keyboard user reaches it: Alt+F opens File, and UI Automation (the system's menu proxy)
+# finds Open in the popup and invokes it (MenuAction 7)
+Add-Type -AssemblyName System.Windows.Forms, Microsoft.VisualBasic
+[Microsoft.VisualBasic.Interaction]::AppActivate($p.Id)
+Start-Sleep -Milliseconds 300
+[System.Windows.Forms.SendKeys]::SendWait("%f")
 $open = $null
-for ($i = 0; $i -lt 20 -and -not $open; $i++) {
+for ($i = 0; $i -lt 25 -and -not $open; $i++) {
     Start-Sleep -Milliseconds 200
     $items = $A::RootElement.FindAll($Scope::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)))
     $open = $items | Where-Object { $_.Current.Name -like "Open*" } | Select-Object -First 1
 }
-if (-not $open) { Fail "menu item 'Open' not found after expanding File" }
+if (-not $open) { Fail "menu item 'Open' not found after Alt+F" }
 $open.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 Write-Host "uia: chose File > Open"
 
