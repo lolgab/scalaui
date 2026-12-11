@@ -10,6 +10,12 @@ param([Parameter(Mandatory = $true)][string]$Exe, [int]$Frames = 900)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $A = [System.Windows.Automation.AutomationElement]
+# the Win32 proxies (title bar, menus, standard controls) of the .NET Framework client: loaded explicitly, as they are not
+# always registered on their own
+try {
+    [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly(
+        (New-Object System.Reflection.AssemblyName "UIAutomationClientsideProviders, Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35"))
+} catch { Write-Host "uia: client-side providers not registered: $($_.Exception.Message)" }
 $Scope = [System.Windows.Automation.TreeScope]
 
 function Named($parent, [string]$name) {
