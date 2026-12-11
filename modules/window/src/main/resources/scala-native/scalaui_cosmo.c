@@ -59,7 +59,7 @@ void *scalaui_cosmo_wndproc_ptr(void) { return (void *)scalaui_cosmo_wndproc; }
 // ---- exceptions raised inside system DLLs ----
 // Cosmopolitan turns every Windows exception into a signal with a vectored exception handler, which runs before any
 // structured exception handler. Exceptions that a DLL raises and catches itself (Direct3D's C++ exceptions, RPC
-// errors in UI Automation, shell extensions in file dialogs) then end the program as SIGSEGV. At startup this replaces
+// errors in UI Automation, shell extensions in file dialogs) then end the program as SIGSEGV. This replaces
 // Cosmopolitan's handlers with one that hands them only the exceptions raised in this executable's code; the others
 // go on to the DLLs' own handlers. The handler list is ntdll's: each entry starts with its list links and holds its
 // handler EncodePointer-ed, found here by decoding the entry's fields. Nothing is changed unless that all checks out.
@@ -89,8 +89,12 @@ static int scalaui_image_range(int64_t module, char **lo, char **hi) {
     return 1;
 }
 
-__attribute__((constructor)) static void scalaui_cosmo_filter_exceptions(void) {
-    if (!(__hostos & 4)) return; // _HOSTWINDOWS
+// Called by Win32Window before it opens a window (once): after the constructors, as Cosmopolitan installs __sig_crash
+// from one of them.
+void scalaui_cosmo_filter_exceptions(void) {
+    static int done = 0;
+    if (done || !(__hostos & 4)) return; // _HOSTWINDOWS
+    done = 1;
     int debug = getenv("SCALAUI_DEBUG") != NULL;
     int64_t k32 = LoadLibraryA("kernel32.dll");
     void *(__attribute__((ms_abi)) *add)(unsigned long, void *) = GetProcAddress(k32, "AddVectoredExceptionHandler");
@@ -132,6 +136,7 @@ __attribute__((constructor)) static void scalaui_cosmo_filter_exceptions(void) {
 }
 #else
 void *scalaui_cosmo_wndproc_ptr(void) { return NULL; }
+void scalaui_cosmo_filter_exceptions(void) {}
 #endif
 
 // ---- UI Automation: scalaui_uia.c on x86_64, nothing in the aarch64 half (never on Windows) ----
