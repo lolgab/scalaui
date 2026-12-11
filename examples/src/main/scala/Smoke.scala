@@ -47,8 +47,8 @@ def smoke(frames: Int): Unit =
   val checkClipboard = !sys.env.get("SCALAUI_SMOKE_CLIPBOARD").contains("0")
   val probe = s"scalaui smoke ${System.nanoTime()}"
   val back = if checkClipboard then
-    scalaui.clipboard.Clipboard.setText(probe)
-    scalaui.clipboard.Clipboard.getText()
+    scalaui.clipboard.Clipboard.writeText(probe)
+    scalaui.clipboard.Clipboard.readText()
   else Some(probe)
   step(s"clipboard ${if !checkClipboard then "skipped" else if back.contains(probe) then "ok" else s"mismatch: $back"}")
   // SCALAUI_SMOKE_DIALOGS=1: a dialog of each kind (they must be answered: the Intel Mac helper's self-test does that)

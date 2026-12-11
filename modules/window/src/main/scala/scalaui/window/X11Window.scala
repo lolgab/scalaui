@@ -70,7 +70,7 @@ private[window] final class X11Connection(fd: Int):
   def pad4(n: Int): Int = (4 - n % 4) % 4
 
 /** Lets the `clipboard` module reach the X11 selection owner without depending on window internals. */
-object PlatformClipboard:
+private[scalaui] object PlatformClipboard:
   /** Selection access by MIME type: `text/plain` (UTF-8) and `image/png` are used by the clipboard module. */
   trait Backend:
     def get(mime: String): Option[Array[Byte]]
