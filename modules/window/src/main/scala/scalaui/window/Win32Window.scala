@@ -127,15 +127,15 @@ final class Win32Window private (val hwnd: Ptr[Byte]) extends Window:
   override def setMenuBar(menus: Seq[MenuEntry.Submenu]): Unit = Zone {
     val sc = Map.newBuilder[(Int, Boolean, Boolean, Boolean), Int]
     def label(title: String, shortcut: String): String =
-      Shortcut.parse(shortcut, isMac = false).fold(title) { k =>
+      Shortcut.parse(shortcut, isMac = false).fold(Shortcut.win32MenuText(title)) { k =>
         val parts = Seq(if k.control then "Ctrl" else "", if k.alt then "Alt" else "", if k.shift then "Shift" else "", k.key.capitalize).filter(_.nonEmpty)
-        title + "\t" + parts.mkString("+")
+        Shortcut.win32MenuText(title) + "\t" + parts.mkString("+")
       }
     def build(entries: Seq[MenuEntry]): Ptr[Byte] =
       val m = W.CreatePopupMenu()
       entries.foreach {
         case MenuEntry.Separator => W.AppendMenuW(m, 0x800.toUInt, 0.toULong, null)
-        case nested: MenuEntry.Submenu => W.AppendMenuW(m, 0x10.toUInt, build(nested.entries).toLong.toULong, Win32Window.wide(nested.title))
+        case nested: MenuEntry.Submenu => W.AppendMenuW(m, 0x10.toUInt, build(nested.entries).toLong.toULong, Win32Window.wide(Shortcut.win32MenuText(nested.title)))
         case MenuEntry.Item(title, id, shortcut, enabled, checked) =>
           val flags = 0 | (if enabled then 0 else 3) | (if checked then 8 else 0) // MF_GRAYED, MF_CHECKED
           W.AppendMenuW(m, flags.toUInt, (id + 1).toULong, Win32Window.wide(label(title, shortcut)))
@@ -145,7 +145,7 @@ final class Win32Window private (val hwnd: Ptr[Byte]) extends Window:
       }
       m
     val bar = W.CreateMenu()
-    menus.foreach(sub => W.AppendMenuW(bar, 0x10.toUInt, build(sub.entries).toLong.toULong, Win32Window.wide(sub.title))) // MF_POPUP
+    menus.foreach(sub => W.AppendMenuW(bar, 0x10.toUInt, build(sub.entries).toLong.toULong, Win32Window.wide(Shortcut.win32MenuText(sub.title)))) // MF_POPUP
     val old = menuHandle
     menuHandle = bar
     shortcuts = sc.result()
@@ -371,9 +371,9 @@ object Win32Window:
     val m = W.CreatePopupMenu()
     entries.foreach {
       case MenuEntry.Separator => W.AppendMenuW(m, 0x800.toUInt, 0.toULong, null)
-      case n: MenuEntry.Submenu => W.AppendMenuW(m, 0x10.toUInt, popup(n.entries).toLong.toULong, wide(n.title))
+      case n: MenuEntry.Submenu => W.AppendMenuW(m, 0x10.toUInt, popup(n.entries).toLong.toULong, wide(Shortcut.win32MenuText(n.title)))
       case MenuEntry.Item(t, id, _, enabled, checked) =>
-        W.AppendMenuW(m, ((if enabled then 0 else 3) | (if checked then 8 else 0)).toUInt, (id + 1).toULong, wide(t))
+        W.AppendMenuW(m, ((if enabled then 0 else 3) | (if checked then 8 else 0)).toUInt, (id + 1).toULong, wide(Shortcut.win32MenuText(t)))
     }
     m
   }
@@ -432,7 +432,9 @@ object Win32Window:
         val chars = if (vk >= 0x41 && vk <= 0x5A) || (vk >= 0x30 && vk <= 0x39) then vk.toChar.toLower.toString else ""
         win.queue += Event.KeyDown(keyOf(vk), "", chars, mods, ((lp >> 30) & 1) != 0)
         if msg.toInt == 0x0104 then W.DefWindowProcW(hwnd, msg, wp, lp) else 0L
-      case 0x0101 | 0x0105 => win.queue += Event.KeyUp(keyOf((wpl & 0xff).toInt), mods); 0L
+      case 0x0101 => win.queue += Event.KeyUp(keyOf((wpl & 0xff).toInt), mods); 0L
+      case 0x0105 => // WM_SYSKEYUP: Windows enters the menu bar from it (Alt alone, F10)
+        win.queue += Event.KeyUp(keyOf((wpl & 0xff).toInt), mods); W.DefWindowProcW(hwnd, msg, wp, lp)
       case 0x0020 if (lp & 0xffff) == 1L => // WM_SETCURSOR over the client area
         W.SetCursor(win.cursorHandle); 1L
       case 0x0007 => win.queue += Event.Focused(true); 0L
