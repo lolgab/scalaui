@@ -72,8 +72,9 @@ jobs:
           os="${{ runner.os }}-${{ runner.arch }}"
           if [ -f "$d/scalaui-examples.exe" ]; then cp "$d/scalaui-examples.exe" "dist/scalaui-examples-$os.exe"
           else cp "$d/scalaui-examples" "dist/scalaui-examples-$os"; fi
+      # Only attaches files: every matrix job runs this step, and generated notes would be appended once per job.
+      # Release notes are written by hand (gh release edit <tag> --notes-file ...).
       - name: Attach to GitHub release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
-          generate_release_notes: true
