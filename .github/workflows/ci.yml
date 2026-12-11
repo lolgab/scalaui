@@ -220,6 +220,12 @@ jobs:
       - uses: actions/checkout@v4
         if: runner.os == 'Linux'
         with: { path: src, sparse-checkout: tools }
+      # Wayland: the same file as a client of a headless sway (wlroots); window, frame on screen, clipboard
+      - name: Wayland (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends sway wtype grim
+          src/tools/wayland_cosmo_check.sh ./scalaui-demo.com
       # AT-SPI (what Orca uses): the demo's tree, text interfaces, signals and actions, read by libatspi
       - name: AT-SPI (Linux)
         if: runner.os == 'Linux'
