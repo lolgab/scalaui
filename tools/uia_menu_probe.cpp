@@ -68,9 +68,36 @@ int main() {
     IUIAutomationTreeWalker *raw = NULL;
     uia->get_RawViewWalker(&raw);
     printf("probe: window %s\n", describe(win).c_str());
-    bool menuBar = dump(raw, win, 1, 2, UIA_MenuBarControlTypeId);
-    printf("probe: menu bar in the tree: %s\n", menuBar ? "yes" : "no");
+    printf("probe: raw view:\n");
+    bool menuBar = dump(raw, win, 1, 1, UIA_MenuBarControlTypeId);
+    IUIAutomationTreeWalker *control = NULL;
+    uia->get_ControlViewWalker(&control);
+    printf("probe: control view:\n");
+    bool menuBarControl = dump(control, win, 1, 1, UIA_MenuBarControlTypeId);
+    printf("probe: menu bar in the tree: raw %s, control %s\n", menuBar ? "yes" : "no", menuBarControl ? "yes" : "no");
+    // the app's own elements, the way a screen reader searches: FindAll over the descendants
+    bool content = false;
+    {
+        IUIAutomationCondition *all = NULL;
+        uia->CreateTrueCondition(&all);
+        IUIAutomationElementArray *found = NULL;
+        if (SUCCEEDED(win->FindAll(TreeScope_Descendants, all, &found)) && found) {
+            int n = 0; found->get_Length(&n);
+            for (int i = 0; i < n; i++) {
+                IUIAutomationElement *e = NULL; found->GetElement(i, &e);
+                printf("probe: descendant %s\n", describe(e).c_str());
+                CONTROLTYPEID t = 0; e->get_CurrentControlType(&t);
+                if (t == UIA_ButtonControlTypeId && nameStarts(e, "OK")) content = true;
+                e->Release();
+            }
+        }
+    }
+    printf("probe: the app's elements among the descendants: %s\n", content ? "yes" : "no");
 
+    // a process may bring another window forward right after a key event (the foreground lock lets it)
+    keybd_event(VK_MENU, 0, 0, 0); keybd_event(VK_MENU, 0, KEYEVENTF_KEYUP, 0);
+    SetForegroundWindow(hwnd);
+    Sleep(300);
     PostMessageW(hwnd, WM_SYSCOMMAND, SC_KEYMENU, 'f');
     HWND popup = NULL;
     for (int i = 0; i < 30 && !popup; i++) { Sleep(100); popup = FindWindowW(L"#32768", NULL); }
@@ -106,6 +133,7 @@ int main() {
         }
     } else printf("probe: no popup menu window\n");
     if (!openSeen) PostMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0); // close the menu if it is still open
-    printf("probe: menu bar %s, Open in the popup %s, focus on Open %s\n", menuBar ? "yes" : "no", openSeen ? "yes" : "no", focusOnOpen ? "yes" : "no");
-    return menuBar && openSeen && focusOnOpen ? 0 : 1;
+    printf("probe: elements %s, menu bar %s, Open in the popup %s, focus on Open %s\n", content ? "yes" : "no",
+           menuBar || menuBarControl ? "yes" : "no", openSeen ? "yes" : "no", focusOnOpen ? "yes" : "no");
+    return content && (menuBar || menuBarControl) && openSeen && focusOnOpen ? 0 : 1;
 }
