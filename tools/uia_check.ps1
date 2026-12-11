@@ -38,7 +38,6 @@ $field = Named $win "Name"
 if (-not $field) { Fail "no element 'Name'" }
 if ($field.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { Fail "'Name' is not an edit" }
 
-$P = [System.Windows.Automation.AutomationPattern]
 $T = [System.Windows.Automation.Text.TextUnit]
 $End = [System.Windows.Automation.Text.TextPatternRangeEndpoint]::End
 
