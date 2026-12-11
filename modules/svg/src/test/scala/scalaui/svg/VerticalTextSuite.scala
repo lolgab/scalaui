@@ -6,7 +6,7 @@ import scalaui.raster.Pixmap
 class VerticalTextSuite extends scalaui.testkit.LoggedSuite:
   private def render(body: String, attrs: String = ""): Pixmap =
     SvgDocument.parse(s"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 200 200" font-family="Noto Sans" font-size="40">$body</svg>""")
-      .render(200, 200, Some(scalaui.color.Color.White))
+      .render(200, 200, scalaui.color.Color.White)
   private def dark(p: Pixmap, x: Int, y: Int) = p.data((y * p.width + x) * 4) < 0.5f
   /** `(x0, y0, x1, y1)` of the dark pixels. */
   private def ink(p: Pixmap): (Int, Int, Int, Int) =
