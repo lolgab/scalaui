@@ -77,19 +77,21 @@ static char *scalaui_image_lo, *scalaui_image_hi;
 static void *scalaui_veh_stderr;
 static int (__attribute__((ms_abi)) *scalaui_veh_write)(void *, const void *, uint32_t, uint32_t *, void *);
 static uint32_t (__attribute__((ms_abi)) *scalaui_veh_tid)(void);
+static void (__attribute__((ms_abi)) *scalaui_veh_limits)(uint64_t *, uint64_t *);
 static char *scalaui_hex(char *p, uint64_t v) {
     *p++ = ' ';
     for (int i = 60; i >= 0; i -= 4) *p++ = "0123456789abcdef"[(v >> i) & 15];
     return p;
 }
 static void scalaui_veh_log(char *record, void *context) {
-    char line[200], *p = line, *teb;
-    const char *tag = "scalaui: exception code/address/tid/rsp/limit/base:";
+    char line[200], *p = line;
+    const char *tag = "scalaui: exception code/address/tid/rsp/low/high:";
     while (*tag) *p++ = *tag++;
-    __asm__("mov %%gs:0x30, %0" : "=r"(teb));
+    uint64_t low = 0, high = 0;
+    if (scalaui_veh_limits) scalaui_veh_limits(&low, &high);
     p = scalaui_hex(p, *(uint32_t *)record); p = scalaui_hex(p, (uint64_t)*(char **)(record + 16));
     p = scalaui_hex(p, scalaui_veh_tid()); p = scalaui_hex(p, *(uint64_t *)((char *)context + 0x98)); // CONTEXT.Rsp
-    p = scalaui_hex(p, (uint64_t)*(char **)(teb + 16)); p = scalaui_hex(p, (uint64_t)*(char **)(teb + 8));
+    p = scalaui_hex(p, low); p = scalaui_hex(p, high);
     *p++ = '\n';
     uint32_t n; scalaui_veh_write(scalaui_veh_stderr, line, (uint32_t)(p - line), &n, NULL);
 }
@@ -168,8 +170,14 @@ void scalaui_cosmo_filter_exceptions(void) {
     // exception would count as unhandled: the bounds are moved to the stack this thread is on.
     typedef struct { char *base, *allocationBase; uint32_t allocationProtect; uint16_t partition; size_t size; uint32_t state, protect, type; } Mbi;
     size_t (__attribute__((ms_abi)) *query)(const void *, Mbi *, size_t) = GetProcAddress(k32, "VirtualQuery");
-    char *sp = __builtin_frame_address(0), *teb;
-    __asm__("mov %%gs:0x30, %0" : "=r"(teb)); // NT_TIB.Self
+    // the TEB through NtQueryInformationThread(ThreadBasicInformation): Cosmopolitan rewrites %gs-relative loads in its
+    // image for its own thread-local storage, so `mov %gs:0x30` does not read NT_TIB.Self here
+    int64_t ntdll = LoadLibraryA("ntdll.dll");
+    int32_t (__attribute__((ms_abi)) *queryThread)(void *, uint32_t, void *, uint32_t, uint32_t *) = GetProcAddress(ntdll, "NtQueryInformationThread");
+    struct { int32_t exitStatus; char *teb; void *process, *thread; uint64_t affinity; int32_t priority, basePriority; } tbi = {0};
+    char *sp = __builtin_frame_address(0), *teb = NULL;
+    if (!queryThread || queryThread((void *)(intptr_t)-2, 0, &tbi, sizeof tbi, NULL) != 0 || !tbi.teb) return; // GetCurrentThread()
+    teb = tbi.teb;
     char **stackBase = (char **)(teb + 8), **stackLimit = (char **)(teb + 16);
     Mbi m;
     if (query && query(sp, &m, sizeof m) && !(sp >= *stackLimit && sp < *stackBase)) {
@@ -183,6 +191,7 @@ void scalaui_cosmo_filter_exceptions(void) {
     if (debug) {
         void *(__attribute__((ms_abi)) *stdHandle)(uint32_t) = GetProcAddress(k32, "GetStdHandle");
         scalaui_veh_tid = GetProcAddress(k32, "GetCurrentThreadId");
+        scalaui_veh_limits = GetProcAddress(k32, "GetCurrentThreadStackLimits");
         scalaui_veh_stderr = stdHandle((uint32_t)-12); // STD_ERROR_HANDLE
         scalaui_veh_write = GetProcAddress(k32, "WriteFile");
         // exceptions that kernel32 raises and handles itself: these must come back, not end the program
