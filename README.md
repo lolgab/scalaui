@@ -95,9 +95,11 @@ import scalaui.ui.*
   resize, fullscreen, title, server-side decorations, compositor close, wtype keyboard incl. modifiers/repeat/non-US keymaps,
   virtual-pointer motion/buttons/wheel, clipboard both ways incl. 3 MB payloads), `tools/wayland_test.sh` (the demo on the Vulkan
   backend over lavapipe matches the software backend to within 9 pixels), `tools/wayland_dnd_test.sh` (file drop from a second
-  client) and text-input-v3 against a scripted input-method-v2 client (`tools/wl_input_method.py`). Not verified: GNOME/KDE
-  (Mutter and KWin, real GPUs, real input devices), minimize (sway ignores it), and there is no client-side decoration
-  fallback, so compositors without xdg-decoration (GNOME, weston's desktop shell) show an undecorated window.
+  client) and text-input-v3 against a scripted input-method-v2 client (`tools/wl_input_method.py`). Mutter and KWin run the smoke test
+  headless in CI (`tools/wayland_desktops_check.sh`). Where the compositor has no xdg-decoration (GNOME, weston's desktop
+  shell) the window draws its own title bar (`WaylandTitleBar`: title, minimize, maximize, close; drag to move), checked
+  on sway in CI (`tools/wayland_csd_check.sh`). Not verified: real GPUs and input devices, minimize (sway ignores it),
+  resizing by edge drag with the client-side bar.
 - **Linux accessibility**: `AtSpi` implements the AT-SPI2 protocol over a pure-Scala D-Bus client (`DBus`), so Orca and other
   screen readers see the widget tree, states, bounds and press actions; text fields implement `Text` (caret, selection,
   boundaries, extents, text-changed/caret-moved signals) and `EditableText`. `tools/atspi_test.sh` checks it against libatspi

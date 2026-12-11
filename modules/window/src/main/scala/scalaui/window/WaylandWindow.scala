@@ -19,12 +19,19 @@ final class WaylandWindow private (c: WlConn, requestedW: Int, requestedH: Int, 
   // ---- globals
   private var registry = 0; private var compositor = 0; private var shm = 0; private var wmBase = 0; private var seat = 0
   private var dataMgr = 0; private var decoMgr = 0; private var viewporter = 0; private var fracMgr = 0; private var cursorMgr = 0; private var textMgr = 0
+  private var subcompositor = 0
   // ---- window objects
   private var surface = 0; private var xdgSurface = 0; private var toplevel = 0; private var viewport = 0
   private var curW = requestedW; private var curH = requestedH
   private var pendingW = 0; private var pendingH = 0; private var pendingStates = Set.empty[Int]
   private var configured = false
   private var fullscreen = false
+  private var maximized = false
+  // ---- client-side decorations (a title bar of our own, see WaylandTitleBar) when the compositor does not draw them
+  private var clientSide = false
+  private var bar: WaylandTitleBar = null
+  private var onBar = false; private var barX = 0.0; private var barY = 0.0
+  private var barPressed = -1; private var lastBarClick = 0L
   private var activated = false
   private var intScale = 1; private var fracScale = 0.0
   private val outputScale = mutable.HashMap.empty[Int, Int]
@@ -82,6 +89,7 @@ final class WaylandWindow private (c: WlConn, requestedW: Int, requestedH: Int, 
           case "wl_seat" => seat = bind(name, iface, math.min(version, 5), seatEvents)
           case "wl_data_device_manager" => dataMgr = bind(name, iface, math.min(version, 3), (_, _) => ())
           case "zxdg_decoration_manager_v1" => decoMgr = bind(name, iface, 1, (_, _) => ())
+          case "wl_subcompositor" => subcompositor = bind(name, iface, 1, (_, _) => ())
           case "wp_viewporter" => viewporter = bind(name, iface, 1, (_, _) => ())
           case "wp_fractional_scale_manager_v1" => fracMgr = bind(name, iface, 1, (_, _) => ())
           case "wp_cursor_shape_manager_v1" => cursorMgr = bind(name, iface, 1, (_, _) => ())
@@ -112,10 +120,14 @@ final class WaylandWindow private (c: WlConn, requestedW: Int, requestedH: Int, 
     c.send(xdgSurface, 1, new WlArgs().obj(toplevel))
     c.send(toplevel, 2, new WlArgs().str(title))
     c.send(toplevel, 3, new WlArgs().str(title.toLowerCase.replace(' ', '-')))
-    if decoMgr != 0 then
-      val deco = proxy((_, _) => ())
+    // server-side decorations when the compositor offers them (it may still answer client_side); else our own title bar
+    val forceClientSide = sys.env.get("SCALAUI_WAYLAND_CSD").contains("1")
+    if decoMgr != 0 && !forceClientSide then
+      val deco = proxy((op, r) => if op == 0 then { val mode = r.uint(); clientSide = mode == 1; dbg(s"decoration mode $mode") })
       c.send(decoMgr, 1, new WlArgs().obj(deco).obj(toplevel))
       c.send(deco, 1, new WlArgs().uint(2)) // prefer server-side decorations
+    else clientSide = true
+    if clientSide then dbg("client-side decorations")
     if viewporter != 0 then
       viewport = proxy((_, _) => ())
       c.send(viewporter, 1, new WlArgs().obj(viewport).obj(surface))
@@ -147,21 +159,58 @@ final class WaylandWindow private (c: WlConn, requestedW: Int, requestedH: Int, 
   private def updateScale(): Unit =
     val before = scaleFactor
     intScale = if preferredBufferScale > 0 then preferredBufferScale else enteredOutputs.flatMap(outputScale.get).maxOption.getOrElse(outputScale.values.maxOption.getOrElse(1))
-    if scaleFactor != before then queue += Event.ScaleChanged(scaleFactor)
+    if scaleFactor != before then { queue += Event.ScaleChanged(scaleFactor); refreshBar() }
 
   def scaleFactor: Double =
     sys.env.get("SCALAUI_SCALE").flatMap(_.toDoubleOption).getOrElse(if fracScale > 0 then fracScale else math.max(1, intScale).toDouble)
 
   private def onConfigure(serial: Int): Unit =
     c.send(xdgSurface, 4, new WlArgs().uint(serial)) // ack_configure
-    val newW = if pendingW > 0 then pendingW else curW
-    val newH = if pendingH > 0 then pendingH else curH
     val isActive = pendingStates.contains(4)
     fullscreen = pendingStates.contains(2)
+    maximized = pendingStates.contains(1)
+    val barShown = clientSide && !fullscreen && subcompositor != 0
+    // with our title bar, the configured size is the bar plus the app's surface
+    val newW = if pendingW > 0 then pendingW else curW
+    val newH = if pendingH > 0 then math.max(1, pendingH - (if barShown then WaylandTitleBar.Height else 0)) else curH
     if configured && (newW != curW || newH != curH) then { curW = newW; curH = newH; queue += Event.Resized(curW, curH) }
     else { curW = newW; curH = newH }
     if isActive != activated || !configured then { activated = isActive; if configured then queue += Event.Focused(isActive) }
     configured = true
+    if barShown then
+      if bar == null then bar = new WaylandTitleBar(c, compositor, subcompositor, shm, surface, f => proxy(f))
+      c.send(xdgSurface, 3, new WlArgs().int(0).int(-WaylandTitleBar.Height).int(curW).int(curH + WaylandTitleBar.Height)) // set_window_geometry
+      refreshBar()
+    else if bar != null then
+      bar.hide()
+      c.send(xdgSurface, 3, new WlArgs().int(0).int(0).int(curW).int(curH))
+
+  private def refreshBar(): Unit =
+    if bar != null && clientSide && !fullscreen then bar.update(curW, math.max(1, math.ceil(scaleFactor).toInt), title, activated, maximized)
+
+  /** Pointer input over our title bar: buttons, drag to move, double click to maximize, right click for the window menu. */
+  private def barPointer(op: Int, r: WlReader): Unit = op match
+    case 2 => r.uint(); barX = r.fixed(); barY = r.fixed(); bar.setHovered(bar.buttonAt(barX, barY))
+    case 3 =>
+      val serial = r.uint(); r.uint(); val button = r.uint(); val pressed = r.uint() == 1
+      val b = bar.buttonAt(barX, barY)
+      if button == 0x110 && pressed then
+        if b >= 0 then barPressed = b
+        else
+          val now = System.nanoTime()
+          if now - lastBarClick < 400_000_000L then { toggleMaximized(); lastBarClick = 0L }
+          else { lastBarClick = now; c.send(toplevel, 5, new WlArgs().obj(seat).uint(serial)) } // move
+      else if button == 0x110 && !pressed then
+        if b >= 0 && b == barPressed then b match
+          case 0 => c.send(toplevel, 13)               // set_minimized
+          case 1 => toggleMaximized()
+          case _ => queue += Event.CloseRequested
+        barPressed = -1
+      else if button == 0x111 && pressed then
+        c.send(toplevel, 4, new WlArgs().obj(seat).uint(serial).int(barX.toInt).int(barY.toInt)) // show_window_menu
+    case _ => ()
+
+  private def toggleMaximized(): Unit = if maximized then c.send(toplevel, 10) else c.send(toplevel, 9)
 
   def width: Int = curW
   def height: Int = curH
@@ -187,10 +236,20 @@ final class WaylandWindow private (c: WlConn, requestedW: Int, requestedH: Int, 
         c.send(pointer, 1); c.forget(pointer); pointer = 0
         if cursorDevice != 0 then { c.send(cursorDevice, 0); c.forget(cursorDevice); cursorDevice = 0 }
 
-  private def pointerEvents(op: Int, r: WlReader): Unit = op match
+  private def pointerEvents(op: Int, r: WlReader): Unit =
+    if onBar && (op == 2 || op == 3) then barPointer(op, r) else appPointer(op, r)
+
+  private def appPointer(op: Int, r: WlReader): Unit = op match
     case 0 => // enter
-      pointerSerial = r.uint(); inputSerial = pointerSerial; r.uint(); dbg("pointer enter"); mouseX = r.fixed(); mouseY = r.fixed()
-      applyCursor(); queue += Event.MouseMoved(mouseX, mouseY)
+      pointerSerial = r.uint(); inputSerial = pointerSerial; val target = r.uint(); dbg("pointer enter")
+      if bar != null && target == bar.surface then
+        onBar = true; barX = r.fixed(); barY = r.fixed(); bar.setHovered(bar.buttonAt(barX, barY))
+        if cursorDevice != 0 then c.send(cursorDevice, 1, new WlArgs().uint(pointerSerial).uint(1)) // default arrow over the bar
+      else
+        onBar = false; mouseX = r.fixed(); mouseY = r.fixed()
+        applyCursor(); queue += Event.MouseMoved(mouseX, mouseY)
+    case 1 => // leave
+      if onBar then { bar.setHovered(-1); onBar = false; barPressed = -1 }
     case 2 => r.uint(); mouseX = r.fixed(); mouseY = r.fixed(); queue += Event.MouseMoved(mouseX, mouseY)
     case 3 => // button
       inputSerial = r.uint(); r.uint(); val button = r.uint(); val state = r.uint()
@@ -494,7 +553,7 @@ final class WaylandWindow private (c: WlConn, requestedW: Int, requestedH: Int, 
     drainQueues()
 
   // ---------------------------------------------------------------- window controls
-  def setTitle(t: String): Unit = { title = t; if toplevel != 0 then c.send(toplevel, 2, new WlArgs().str(t)) }
+  def setTitle(t: String): Unit = { title = t; if toplevel != 0 then c.send(toplevel, 2, new WlArgs().str(t)); refreshBar() }
   def close(): Unit = if !closed then { closed = true; c.close() }
   private var minSize = (0, 0)
   override def setMinSize(w: Int, h: Int): Unit = { minSize = (w, h); c.send(toplevel, 8, new WlArgs().int(w).int(h)); c.send(surface, 6) }

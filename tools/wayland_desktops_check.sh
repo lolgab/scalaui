@@ -25,7 +25,10 @@ for de in mutter kwin; do
     fi
     kill $cp 2>/dev/null'
   grep -E "smoke: (window|gpu|  Focused)|exit|no compositor" "smoke-$de.log" | sed "s/^/$de: /"
-  if grep -q "smoke: window WaylandWindow" "smoke-$de.log" && grep -q "Focused(true)" "smoke-$de.log" && grep -q "^exit 0" "smoke-$de.log"; then
+  # mutter has no xdg-decoration: the window must draw its own title bar there
+  csd_ok=yes; [ $de = mutter ] && ! grep -q "wl: client-side decorations" "smoke-$de.log" && csd_ok=no
+  [ $de = mutter ] && echo "$de: client-side title bar: $csd_ok"
+  if [ $csd_ok = yes ] && grep -q "smoke: window WaylandWindow" "smoke-$de.log" && grep -q "Focused(true)" "smoke-$de.log" && grep -q "^exit 0" "smoke-$de.log"; then
     echo "$de: ok"
   else
     echo "$de: FAIL"; tail -15 "compositor-$de.log"; fail=1
