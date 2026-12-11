@@ -7,8 +7,8 @@
 //   scalaui_cosmo_objc_init. A stub only jumps, so any signature passes through unchanged.
 // - Windows (x86_64): the Win32 functions are imports of the executable (scalaui_cosmo_win.S); this file has the
 //   window procedure thunk, since Windows calls it with Microsoft's calling convention.
-// - The UI Automation provider (scalaui_uia.c) is not part of these builds: Windows calls it on threads Cosmopolitan
-//   did not create. Its entry points are no-ops here.
+// - The UI Automation provider is scalaui_uia.c in the x86_64 half; the aarch64 half, which never runs on Windows, gets
+//   no-op entry points here.
 #include <dlfcn.h>
 #include <stddef.h>
 
@@ -55,11 +55,73 @@ static __attribute__((ms_abi)) long long scalaui_cosmo_wndproc(void *hwnd, unsig
     return scalaui_wndproc_target(hwnd, msg, wp, lp);
 }
 void *scalaui_cosmo_wndproc_ptr(void) { return (void *)scalaui_cosmo_wndproc; }
+
+// ---- exceptions raised inside system DLLs ----
+// Cosmopolitan turns every Windows exception into a signal with a vectored exception handler, which runs before any
+// structured exception handler. Exceptions that a DLL raises and catches itself (Direct3D's C++ exceptions, RPC
+// errors in UI Automation, shell extensions in file dialogs) then end the program as SIGSEGV. At startup this replaces
+// Cosmopolitan's handlers with one that hands them only the exceptions raised in this executable's code; the others
+// go on to the DLLs' own handlers. The handler list is ntdll's: each entry starts with its list links and holds its
+// handler EncodePointer-ed, found here by decoding the entry's fields. Nothing is changed unless that all checks out.
+#include <stdint.h>
+extern const int __hostos; // Cosmopolitan: the OS the program runs on (libc/dce.h)
+int64_t LoadLibraryA(const char *name);
+void *GetProcAddress(int64_t module, const char *name);
+typedef long (__attribute__((ms_abi)) *scalaui_veh_fn)(void *pointers);
+static scalaui_veh_fn scalaui_cosmo_crash;
+static char *scalaui_image_lo, *scalaui_image_hi;
+
+static __attribute__((ms_abi)) long scalaui_cosmo_veh(void *pointers) {
+    char *record = *(char **)pointers;          // EXCEPTION_POINTERS.ExceptionRecord
+    char *address = *(char **)(record + 16);    // EXCEPTION_RECORD.ExceptionAddress
+    if (scalaui_cosmo_crash && address >= scalaui_image_lo && address < scalaui_image_hi) return scalaui_cosmo_crash(pointers);
+    return 0;                                   // EXCEPTION_CONTINUE_SEARCH
+}
+
+static int scalaui_image_range(int64_t module, char **lo, char **hi) {
+    char *base = (char *)(intptr_t)module;
+    if (!base || base[0] != 'M' || base[1] != 'Z') return 0;
+    char *nt = base + *(int32_t *)(base + 0x3c);
+    if (nt[0] != 'P' || nt[1] != 'E') return 0;
+    *lo = base; *hi = base + *(uint32_t *)(nt + 0x50); // OptionalHeader.SizeOfImage
+    return 1;
+}
+
+__attribute__((constructor)) static void scalaui_cosmo_filter_exceptions(void) {
+    if (!(__hostos & 4)) return; // _HOSTWINDOWS
+    int64_t k32 = LoadLibraryA("kernel32.dll");
+    void *(__attribute__((ms_abi)) *add)(unsigned long, void *) = GetProcAddress(k32, "AddVectoredExceptionHandler");
+    unsigned long (__attribute__((ms_abi)) *remove)(void *) = GetProcAddress(k32, "RemoveVectoredExceptionHandler");
+    void *(__attribute__((ms_abi)) *decode)(void *) = GetProcAddress(k32, "DecodePointer");
+    int64_t (__attribute__((ms_abi)) *moduleOf)(const char *) = GetProcAddress(k32, "GetModuleHandleA");
+    char *ntLo, *ntHi;
+    if (!add || !remove || !decode || !moduleOf || !scalaui_image_range(moduleOf(NULL), &scalaui_image_lo, &scalaui_image_hi) ||
+        !scalaui_image_range(moduleOf("ntdll.dll"), &ntLo, &ntHi)) return;
+    // a probe entry, first in the list: the entries after it up to the list head (in ntdll) are the earlier handlers
+    void *probe = add(1, (void *)scalaui_cosmo_veh);
+    if (!probe) return;
+    void *ours[8]; int n = 0;
+    scalaui_veh_fn first = NULL;
+    for (char *e = *(char **)probe; e && !(e >= ntLo && e < ntHi) && n < 8; e = *(char **)e) {
+        for (int off = 16; off <= 64; off += 8) {
+            char *h = decode(*(void **)(e + off));
+            if (h >= scalaui_image_lo && h < scalaui_image_hi) {   // a handler of this executable: Cosmopolitan's
+                if (!first) first = (scalaui_veh_fn)h;              // the latest one registered (__sig_crash)
+                ours[n++] = e;
+                break;
+            }
+        }
+    }
+    if (!first) { remove(probe); return; }
+    scalaui_cosmo_crash = first;
+    for (int i = 0; i < n; i++) remove(ours[i]);
+}
 #else
 void *scalaui_cosmo_wndproc_ptr(void) { return NULL; }
 #endif
 
-// ---- UI Automation: not available in Cosmopolitan builds ----
+// ---- UI Automation: scalaui_uia.c on x86_64, nothing in the aarch64 half (never on Windows) ----
+#if !defined(__x86_64__)
 void scalaui_uia_set_nodes(void *hwnd, int n, int *ctypes, int *flags, double *bounds, double *numbers, void *names,
                            void *values, void *title, int *text) {
     (void)hwnd; (void)n; (void)ctypes; (void)flags; (void)bounds; (void)numbers; (void)names; (void)values; (void)title; (void)text;
@@ -70,4 +132,5 @@ int scalaui_uia_poll_edit(void *hwnd, int *kind, int *a, int *b, void *text) { (
 void scalaui_uia_free(void *p) { (void)p; }
 void scalaui_uia_text_event(void *hwnd, int index, int kind) { (void)hwnd; (void)index; (void)kind; }
 void scalaui_uia_focus_changed(void *hwnd, int index) { (void)hwnd; (void)index; }
+#endif
 #endif // __COSMOPOLITAN__
