@@ -462,7 +462,7 @@ object Win32Window:
         val pt = stackalloc[CInt](2)
         W.DragQueryPoint(h, pt)
         W.DragFinish(h)
-        win.queue += Event.FilesDropped(paths, pt(0) / s, pt(1) / s); 0L
+        win.queue += Event.FilesDropped(paths.map(java.nio.file.Paths.get(_)), pt(0) / s, pt(1) / s); 0L
       case 0x001A => // WM_SETTINGCHANGE (theme switches arrive as "ImmersiveColorSet")
         W.DefWindowProcW(hwnd, msg, wp, lp)
       case 0x010D => 0L // WM_IME_STARTCOMPOSITION: composition is drawn inline by the app

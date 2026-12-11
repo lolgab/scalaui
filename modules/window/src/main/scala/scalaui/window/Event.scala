@@ -37,9 +37,9 @@ enum Event:
     * an empty `text` ends the composition. */
   case Composition(text: String, cursorStart: Int, cursorLength: Int)
   /** Files are being dragged over the window. */
-  case FilesHovered(paths: Seq[String], x: Double, y: Double)
+  case FilesHovered(paths: Seq[java.nio.file.Path], x: Double, y: Double)
   case FilesHoverCancelled
-  case FilesDropped(paths: Seq[String], x: Double, y: Double)
+  case FilesDropped(paths: Seq[java.nio.file.Path], x: Double, y: Double)
   case ThemeChanged(theme: Theme)
   case Focused(focused: Boolean)
   case ScaleChanged(scaleFactor: Double)

@@ -74,7 +74,7 @@ class X11Suite extends scalaui.testkit.LoggedSuite:
         }
       src.waitFor()
       assert(hovered, "no hover events")
-      assertEquals(dropped.map(_.paths), Some(Seq("/tmp/a b.txt", "/tmp/c.png")))
+      assertEquals(dropped.map(_.paths.map(_.toString)), Some(Seq("/tmp/a b.txt", "/tmp/c.png")))
       win.close()
   }
 

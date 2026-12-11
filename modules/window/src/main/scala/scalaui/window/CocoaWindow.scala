@@ -79,10 +79,10 @@ final class CocoaWindow private (private val app: Id, private val win: Id, priva
       e._1 match
         case 1 => out += Event.TextInput(fromCString(text))
         case 2 => out += Event.Composition(fromCString(text), a.toInt, b.toInt)
-        case 3 => out += Event.FilesDropped(paths(text), a, b)
+        case 3 => out += Event.FilesDropped(paths(text).map(java.nio.file.Paths.get(_)), a, b)
         case 4 =>
           if c == 0 then hoverPaths = paths(text)
-          out += Event.FilesHovered(hoverPaths, a, b)
+          out += Event.FilesHovered(hoverPaths.map(java.nio.file.Paths.get(_)), a, b)
         case 5 => hoverPaths = Nil; out += Event.FilesHoverCancelled
         case 6 => out += Event.ScaleChanged(a)
         case 7 => out += Event.AccessPress(a.toInt)

@@ -16,11 +16,11 @@ import scalaui.ui.*
   val enabled = Var(true)
   val volume = Var(0.35)
   val mode = Var("fast")
-  val choice = Var(1)
+  val choice = Var("Beta")
   val counter = Var(0)
   val progress = Var(0.6)
   val dark = Var(true)
-  val tab = Var(0)
+  val tab = Var("Basics")
   val tint = Var(Color(0.9f, 0.4f, 0.2f, 1f))
   val amount = Var(12.5)
   val showWin = Var(true)
@@ -43,46 +43,47 @@ import scalaui.ui.*
       h.label(s"clicked ${counter.value} times")
     }
     ui.checkbox(enabled, "Enabled")
-    if ui.checkbox(dark, "Dark theme").changed then ui.ctx.style = if dark.value then Style.Dark else Style.Light
+    ui.checkbox(dark, "Dark theme")
     ui.horizontal { h => h.radio(mode, "slow", "Slow"); h.radio(mode, "fast", "Fast"); h.radio(mode, "turbo", "Turbo") }
     ui.slider(volume, 0, 1, "volume")
     ui.slider(progress, 0, 1, "progress")
     ui.progressBar(progress.value, 300)
     ui.horizontal { h => h.label("Combo:"); h.comboBox(choice, Seq("Alpha", "Beta", "Gamma", "Delta")) }
-    ui.collapsing("Notes", defaultOpen = true) { c => c.textEdit(notes, multiline = true, rows = 4, width = Some(420)) }
+    ui.collapsing("Notes", defaultOpen = true)(_.textArea(notes, width = 420))
     ui.collapsing("Scroll area") { c =>
-      c.scrollArea(120, Some(420)) { s => (1 to 30).foreach(i => s.label(s"Row $i — scroll with the wheel or drag the bar")) }
+      c.scrollArea(120, 420) { s => (1 to 30).foreach(i => s.label(s"Row $i — scroll with the wheel or drag the bar")) }
     }
     ui.group { g => g.label("Grouped content"); g.monospace("val x = 42 // monospace") }
 
-  App.run("scalaui demo", 760, 820) { ui =>
-    ui.menuBar { b =>
-      b.menu("File") { m => m.menuItem("New", "⌘N"); m.menuItem("Open…", "⌘O"); m.separator(); m.menuItem("Quit", "⌘Q") }
-      b.menu("View") { m => if m.menuItem("Toggle window").clicked then showWin.value = !showWin.value }
-    }
-    ui.window("Floating window", Point(430, 400), 300, Some(showWin)) { w =>
+  val menus = Seq(
+    Menu("File")(MenuItem("New", "mod+n")(name.value = ""), MenuItem("Open…", "mod+o")(scalaui.dialogs.Dialogs.openFile().foreach(p => name.value = p.getFileName.toString))),
+    Menu("View")(MenuItem("Floating window", checked = showWin.value)(showWin.update(!_)), MenuItem("Dark theme")(dark.update(!_)))
+  )
+  App.run("scalaui demo", 760, 820, menuBar = menus) { ui =>
+    ui.closableWindow("Floating window", showWin, Point(430, 400), 300) { w =>
       w.label("Drag my title bar.")
       w.colorEdit(tint)
       w.dragValue(amount, suffix = " px")
     }
     ui.horizontal { h => h.svg(logo, scalaui.geom.Size(40, 40)); h.vertical { v => v.heading("scalaui widgets"); v.weak("Pure Scala Native · Metal · no third-party C") } }
+    ui.ctx.style = if dark.value then Style.Dark else Style.Light
     ui.tabBar(tab, Seq("Basics", "Grid", "Colors", "Rich text"))
     ui.space(4)
     tab.value match
-      case 1 =>
-        ui.grid(3) { g =>
+      case "Grid" =>
+        ui.grid { g =>
           for (k, v, u) <- Seq(("Width", "1920", "px"), ("Height", "1080", "px"), ("Color depth", "8", "bit")) do
-            g.cell(_.label(k)); g.cell(_.label(v)); g.cell(_.weak(u))
+            g.row(_.label(k), _.label(v), _.weak(u))
         }
-      case 3 =>
+      case "Rich text" =>
         ui.richText(Seq(
-          ui.span("Rich text ", bold = true, size = Some(22)),
+          ui.span("Rich text ", bold = true, size = 22),
           ui.span("mixes "), ui.span("bold", bold = true), ui.span(", "), ui.span("italic", italic = true), ui.span(", "),
-          ui.span("bold italic", bold = true, italic = true), ui.span(", "), ui.span("monospace", monospace = true), ui.span(", "),
-          ui.span("colored", color = Some(Color.rgb8(255, 140, 90))), ui.span(", "), ui.span("underlined", underline = true), ui.span(", "),
-          ui.span("struck", strike = true), ui.span(" and "), ui.span("highlighted", color = Some(Color.Black), background = Some(Color.rgb8(255, 220, 90))),
+          ui.span("bold italic", bold = true, italic = true), ui.span(", "), ui.codeSpan("monospace"), ui.span(", "),
+          ui.span("colored", color = Color.rgb8(255, 140, 90)), ui.span(", "), ui.span("underlined", underline = true), ui.span(", "),
+          ui.span("struck", strike = true), ui.span(" and "), ui.span("highlighted", color = Color.Black, background = Color.rgb8(255, 220, 90)),
           ui.span(" runs in one wrapped paragraph, with kerning (AV To Wa) and font fallback ─ │ ┼ ▓ from Hack when Noto lacks a glyph."),
         ))
-      case 2 => ui.horizontal { h => h.label("Tint:"); h.colorEdit(tint); h.dragValue(amount, suffix = " px") }
+      case "Colors" => ui.horizontal { h => h.label("Tint:"); h.colorEdit(tint); h.dragValue(amount, suffix = " px") }
       case _ => basics(ui)
   }

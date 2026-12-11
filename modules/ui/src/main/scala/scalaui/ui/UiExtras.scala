@@ -11,7 +11,7 @@ extension (ui: Ui)
 
   // --- menus ---
 
-  /** A horizontal strip of [[menu]]s. */
+  /** A horizontal strip of [[menu]]s drawn in the window (for the application's menus see `App.run(menuBar = ...)`). */
   def menuBar(f: Ui => Unit): Unit =
     val h = style.minHeight + 4
     val r = ui.allocate(ui.availableWidth, h)
@@ -48,23 +48,18 @@ extension (ui: Ui)
         if ctx.input.pressed && !ctx.input.mouse.exists(p => pop.contains(p) || rect.contains(p)) then ctx.popupOwner = 0L
       }
 
+  /** The application's menus drawn in the window, for systems without a native menu bar (`App.run` calls it). */
+  private[ui] def drawnMenuBar(menus: Seq[Menu]): Unit =
+    def items(u: Ui, entries: Seq[MenuNode]): Unit = entries.foreach {
+      case MenuSeparator => u.separator()
+      case m: Menu => u.menu(m.title)(items(_, m.entries))
+      case i: MenuItem =>
+        val label = if i.checked then "✓ " + i.title else i.title
+        u.disabled(!i.enabled) { d => if d.menuItem(label, i.shortcut.split('+').map(_.capitalize).mkString("+")).clicked then i.action() }
+    }
+    ui.menuBar(bar => menus.foreach(m => bar.menu(m.title)(items(_, m.entries))))
+
   /** A row in a [[menu]]; clicking closes the menu. `shortcut` is shown right-aligned. */
-  /** The application menu bar: native where the OS has one (installed by `App.run(menuBar = ...)`), otherwise drawn here.
-    * Chosen items are reported by [[menuPressed]]. */
-  def appMenuBar(menus: Seq[scalaui.window.MenuEntry.Submenu]): Unit =
-    if !ctx.nativeMenus then
-      def items(u: Ui, entries: Seq[scalaui.window.MenuEntry]): Unit = entries.foreach {
-        case scalaui.window.MenuEntry.Separator => u.separator()
-        case n: scalaui.window.MenuEntry.Submenu => u.menu(n.title)(items(_, n.entries))
-        case scalaui.window.MenuEntry.Item(title, id, shortcut, enabled, checked) =>
-          val label = if checked then "✓ " + title else title
-          u.disabled(!enabled) { d => if d.menuItem(label, shortcut.split('+').map(_.capitalize).mkString("+")).clicked then ctx.input.menuActions += id }
-      }
-      ui.menuBar(bar => menus.foreach(m => bar.menu(m.title)(items(_, m.entries))))
-
-  /** True during the frame in which native (or fallback) menu item `id` was chosen. */
-  def menuPressed(id: Int): Boolean = ctx.input.menuActions.contains(id)
-
   def menuItem(text: String, shortcut: String = ""): Response =
     val l = ctx.layout(text, style.fontSize)
     val rect = ui.allocate(ui.availableWidth, style.minHeight)
@@ -81,37 +76,42 @@ extension (ui: Ui)
 
   /** Multi-style text, wrapped to the available width. Build spans with [[Context.shaper]] styles. */
   def richText(spans: Seq[Span], align: Align = Align.Left): Response =
-    val w = if ui.vertical then Some(ui.availableWidth) else None
+    val w = if ui.vertical then ui.availableWidth else Double.PositiveInfinity
     val l = RichLayout.layout(spans, w, align)
     val r = ui.allocate(l.width, l.height)
     ctx.paintRich(l, r.origin)
     Response(r)
 
-  /** Text run in the UI font: `bold`, `italic`, `monospace`, `color`, `size`. */
-  def span(text: String, bold: Boolean = false, italic: Boolean = false, monospace: Boolean = false, color: Option[Color] = None,
-      size: Option[Double] = None, underline: Boolean = false, strike: Boolean = false, background: Option[Color] = None): Span =
-    Span(text, TextStyle(ctx.shaper(bold, italic, monospace), size.getOrElse(if monospace then style.monoSize else style.fontSize),
-      color.getOrElse(style.text), underline, strike, background))
+  /** A text run in the UI font for [[richText]]. */
+  def span(text: String, bold: Boolean = false, italic: Boolean = false, color: Color = ui.style.text, size: Double = ui.style.fontSize,
+      underline: Boolean = false, strike: Boolean = false, background: Color = Color.Transparent): Span =
+    Span(text, TextStyle(ctx.shaper(bold, italic, false), size, color, underline, strike, Option.when(background.a > 0)(background)))
+
+  /** A text run in the monospace font for [[richText]]. */
+  def codeSpan(text: String, color: Color = ui.style.text, size: Double = ui.style.monoSize, background: Color = Color.Transparent): Span =
+    Span(text, TextStyle(ctx.shaper(monospace = true), size, color, false, false, Option.when(background.a > 0)(background)))
 
   // --- tabs ---
 
-  def tabBar(selected: Var[Int], titles: Seq[String]): Response =
+  /** A strip of tabs, one per element of `tabs` shown with `show`; `selected` holds the selected one. */
+  def tabBar[T](selected: Var[T], tabs: Seq[T], show: T => String = (t: T) => t.toString): Response =
     var changed = false
     val start = ui.cursorPoint
     var total = Rect(start.x, start.y, start.x, start.y + style.minHeight + 6)
     ui.horizontal { h =>
-      titles.zipWithIndex.foreach { (t, i) =>
-        val on = selected.value == i
+      tabs.foreach { tab =>
+        val t = show(tab)
+        val on = selected.value == tab
         val l = ctx.layout(t, style.fontSize, weight = if on then Weight.SemiBold else Weight.Medium)
         val rect = h.allocate(l.width + 28, style.minHeight + 6)
         val id = h.nextId()
         val r = ctx.interact(rect, id, focusable = true)
-        if r.clicked && selected.value != i then { selected.value = i; changed = true }
+        if r.clicked && !on then { selected.value = tab; changed = true }
         ctx.access(scalaui.window.AccessRole.Tab, t, rect, checked = Some(on))
         val hot = ctx.hoverAmount(id, r.hovered && !on)
         val tabR = rect.inflate(-3, -3).copy(y0 = rect.y0 + 2)
         if hot > 0.01 then ctx.canvas.fillRoundedRect(tabR, style.rounding, style.widgetHover.withAlpha((0.7 * hot).toFloat))
-        ctx.paintText(l, Point(rect.x0 + 14, rect.y0 + (rect.height - l.height) / 2), if on then style.textStrong else Style.mix(style.textWeak, style.text, hot))
+        ctx.paintText(l, Point(rect.x0 + 14, rect.y0 + (rect.height - l.height) / 2), if on then style.textStrong else style.textWeak.mix(style.text, hot))
         val ind = ctx.animate(id + 77, if on then 1.0 else 0.0, 0.15)
         if ind > 0.01 then
           val cw = (rect.width - 20) * ind
@@ -124,10 +124,10 @@ extension (ui: Ui)
 
   // --- grid ---
 
-  /** Aligned columns: call `cell` per cell; rows wrap every `cols` cells. Column widths settle after one frame. */
-  def grid(cols: Int)(body: Grid => Unit): Unit =
-    val id = ui.nextId()
-    val g = new Grid(ui, id, cols)
+  /** Rows of cells whose columns line up: `ui.grid { g => g.row(_.label("Name"), _.textEdit(name)) }`. Each column is as
+    * wide as its widest cell (settled over one frame). */
+  def grid(body: Grid => Unit): Unit =
+    val g = new Grid(ui, ui.nextId())
     body(g)
     g.finish()
 
@@ -165,8 +165,15 @@ extension (ui: Ui)
         }
       }
 
-  /** A draggable floating window. Pass `open` to show a close button. Content sizes itself from the previous frame. */
-  def window(title: String, initial: Point = Point(80, 80), width: Double = 280, open: Option[Var[Boolean]] = None)(body: Ui => Unit): Unit =
+  /** A floating window that can be dragged by its title bar. Content sizes itself from the previous frame. */
+  def window(title: String, initial: Point = Point(80, 80), width: Double = 280)(body: Ui => Unit): Unit =
+    floatingWindow(title, initial, width, None)(body)
+
+  /** A floating window with a close button, shown while `open` is true; the button sets it to false. */
+  def closableWindow(title: String, open: Var[Boolean], initial: Point = Point(80, 80), width: Double = 280)(body: Ui => Unit): Unit =
+    floatingWindow(title, initial, width, Some(open))(body)
+
+  private def floatingWindow(title: String, initial: Point, width: Double, open: Option[Var[Boolean]])(body: Ui => Unit): Unit =
     if open.forall(_.value) then
       val id = ui.nextId()
       if !ctx.numbers.contains(id) then { ctx.numbers(id) = initial.x; ctx.numbers(id + 1) = initial.y }
@@ -218,7 +225,7 @@ extension (ui: Ui)
         val pw = 210.0; val sv = 160.0
         val pop = Rect(rect.x0, rect.y1 + 2, rect.x0 + pw, rect.y1 + 2 + sv + 12 + 18 + (if alpha then 22 else 0) + 18 + 12)
         ui.popupFrame(pop)
-        var (h, s, v) = Color.toHsv(color.value)
+        var (h, s, v) = color.value.hsv
         val keyHue = id + 1
         // keep hue stable when the color is gray/black (hue is undefined there)
         if s > 0 && v > 0 then ctx.numbers(keyHue) = h else h = ctx.numbers.getOrElse(keyHue, h.toDouble).toFloat
@@ -258,31 +265,29 @@ extension (ui: Ui)
       if ctx.input.released then r = r.copy(changed = false)
     r
 
-/** Cell-by-cell grid layout; see [[Ui.grid]]. */
-final class Grid private[ui] (ui: Ui, id: Long, cols: Int):
+/** Rows of aligned cells; see [[grid]]. */
+final class Grid private[ui] (ui: Ui, id: Long):
   private val ctx = ui.ctx
-  private val widths = Array.tabulate(cols)(i => ctx.numbers.getOrElse(id + i + 1, 0.0))
-  private val newWidths = new Array[Double](cols)
+  private def lastWidth(col: Int) = ctx.numbers.getOrElse(id + col + 1, 0.0)
+  private val newWidths = scala.collection.mutable.ArrayBuffer.empty[Double]
   private val origin = ui.cursorPoint
-  private var col = 0
   private var y = origin.y
-  private var rowH = 0.0
   private var maxX = origin.x
 
-  def cell(f: Ui => Unit): Unit =
-    val x = origin.x + widths.take(col).sum + ui.style.itemSpacing.x * col
-    val c = ui.child(Rect(x, y, math.max(x + 1, ui.region.x1), ui.region.y1), true)
-    f(c)
-    val u = c.usedRect
-    newWidths(col) = math.max(newWidths(col), u.width); rowH = math.max(rowH, u.height)
-    maxX = math.max(maxX, x + u.width)
-    col += 1
-    if col == cols then endRow()
-
-  def endRow(): Unit =
-    if col > 0 || rowH > 0 then { y += rowH + ui.style.itemSpacing.y; rowH = 0; col = 0 }
+  /** One row: a body per cell, left to right. */
+  def row(cells: (Ui => Unit)*): Unit =
+    var x = origin.x
+    var rowH = 0.0
+    for (cell, col) <- cells.zipWithIndex do
+      val c = ui.child(Rect(x, y, math.max(x + 1, ui.region.x1), ui.region.y1), true)
+      cell(c)
+      val u = c.usedRect
+      if newWidths.length <= col then newWidths += 0.0
+      newWidths(col) = math.max(newWidths(col), u.width); rowH = math.max(rowH, u.height)
+      maxX = math.max(maxX, x + u.width)
+      x += lastWidth(col) + ui.style.itemSpacing.x
+    y += rowH + ui.style.itemSpacing.y
 
   private[ui] def finish(): Unit =
-    if col > 0 then endRow()
-    for i <- 0 until cols do { if math.abs(ctx.numbers.getOrElse(id + i + 1, 0.0) - newWidths(i)) > 0.5 then ctx.requestRepaint(); ctx.numbers(id + i + 1) = newWidths(i) }
+    for (w, i) <- newWidths.zipWithIndex do { if math.abs(lastWidth(i) - w) > 0.5 then ctx.requestRepaint(); ctx.numbers(id + i + 1) = w }
     ui.allocate(math.max(0, maxX - origin.x), math.max(0, y - origin.y - ui.style.itemSpacing.y))

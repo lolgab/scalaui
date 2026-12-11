@@ -25,13 +25,12 @@ final class Input:
   /** In-progress input-method composition: text and the cursor range inside it. */
   var composition: Option[(String, Int, Int)] = None
   /** Files dropped on the window this frame, with the drop position. */
-  var droppedFiles: Seq[String] = Nil
+  var droppedFiles: Seq[java.nio.file.Path] = Nil
   var dropPos: Option[Point] = None
   /** Files currently being dragged over the window. */
-  var hoveredFiles: Seq[String] = Nil
+  var hoveredFiles: Seq[java.nio.file.Path] = Nil
   var windowFocused = true
   /** Native/fallback menu items chosen this frame (see [[Ui.appMenuBar]]). */
-  val menuActions: ArrayBuffer[Int] = ArrayBuffer.empty
   /** Set when the OS theme changed; consumed by the app runner. */
   var themeChanged: Option[Theme] = None
   /** Mouse movement since the previous frame. */
@@ -44,7 +43,7 @@ final class Input:
   def endFrame(): Unit =
     mouseDelta = Vec2.Zero
     pressed = false; released = false; doubleClicked = false; secondaryPressed = false
-    scroll = Vec2.Zero; keys.clear(); anyEvent = false; droppedFiles = Nil; dropPos = None; themeChanged = None; menuActions.clear()
+    scroll = Vec2.Zero; keys.clear(); anyEvent = false; droppedFiles = Nil; dropPos = None; themeChanged = None
 
   private def moveTo(p: Point): Unit =
     mouse.foreach(old => mouseDelta = mouseDelta + (p - old))
@@ -78,6 +77,5 @@ final class Input:
       case Event.FilesHoverCancelled => hoveredFiles = Nil
       case Event.FilesDropped(p, x, y) => hoveredFiles = Nil; droppedFiles = p; dropPos = Some(Point(x, y)); mouse = Some(Point(x, y))
       case Event.ThemeChanged(t) => themeChanged = Some(t)
-      case Event.MenuAction(id) => menuActions += id
       case Event.Focused(f) => windowFocused = f; if !f then { down = false; composition = None }
       case _ => ()

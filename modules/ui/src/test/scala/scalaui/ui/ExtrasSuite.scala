@@ -31,10 +31,10 @@ class ExtrasSuite extends scalaui.testkit.LoggedSuite:
   test("tabBar switches selection") {
     val h = new Harness; val sel = Var(0)
     var rects = Vector.empty[Rect]
-    h.frame { u => u.tabBar(sel, Seq("One", "Two", "Three")) }
+    h.frame { u => u.tabBar(sel, Seq("One", "Two", "Three").indices, Seq("One", "Two", "Three")) }
     // tabs are laid out left to right from x=10 (text width + 28 padding each); x=100 lands inside the second
     val p = Point(100, 8 + 13)
-    clickAt(h, p)(_.tabBar(sel, Seq("One", "Two", "Three")))
+    clickAt(h, p)(_.tabBar(sel, Seq("One", "Two", "Three").indices, Seq("One", "Two", "Three")))
     assert(sel.value >= 1, s"selected ${sel.value}")
   }
 
@@ -43,9 +43,9 @@ class ExtrasSuite extends scalaui.testkit.LoggedSuite:
     var xs = Vector.empty[Double]
     def ui(u: Ui): Unit =
       xs = Vector.empty
-      u.grid(2) { g =>
-        g.cell(_.label("short")); g.cell(c => xs :+= c.cursorPoint.x)
-        g.cell(_.label("a much longer label")); g.cell(c => xs :+= c.cursorPoint.x)
+      u.grid { g =>
+        g.row(_.label("short"), c => xs :+= c.cursorPoint.x)
+        g.row(_.label("a much longer label"), c => xs :+= c.cursorPoint.x)
       }
     h.frame(ui); h.frame(ui)
     assertEquals(xs.size, 2)

@@ -26,7 +26,7 @@ def damageBench(): Unit =
       root.horizontal { r => r.label("Name:"); fieldRect = r.textEdit(name, hint = "type here").rect; r.button("Clear") }
       root.horizontal { r => buttonRect = r.button("Hover me").rect; r.checkbox(checked, "Enabled") }
       root.slider(vol, 0, 1, "volume")
-      root.textEdit(notes, multiline = true, rows = 5)
+      root.textArea(notes, rows = 5)
       (0 until 18).foreach(i => root.label(s"row $i: the quick brown fox jumps over the lazy dog"))
       val fr = ctx.end()
       val t1 = System.nanoTime()

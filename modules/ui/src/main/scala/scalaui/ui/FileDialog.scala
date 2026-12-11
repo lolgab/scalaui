@@ -14,14 +14,14 @@ final case class FileEntry(name: String, isDir: Boolean, size: Long)
   * [[update]] every frame; it returns the chosen path once the user confirms.
   *
   * {{{
-  * val dlg = new FileDialog("Open image", "/home/me", FileDialogMode.OpenFile, Seq("png", "jpg"))
+  * val dlg = new FileDialog("Open image", Paths.get(sys.props("user.home")), FileDialogMode.OpenFile, Seq("png", "jpg"))
   * if button.clicked then dlg.show()
   * dlg.update(ui).foreach(path => load(path))
   * }}}
   */
-final class FileDialog(val title: String, startDir: String, val mode: FileDialogMode, val extensions: Seq[String] = Nil):
+final class FileDialog(val title: String, startDir: Path, val mode: FileDialogMode, val extensions: Seq[String] = Nil):
   private val isOpen = Var(false)
-  private val dir = Var(normalize(startDir))
+  private val dir = Var(normalize(startDir.toString))
   private val fileName = Var("")
   private var entries = Vector.empty[FileEntry]
   private var listed = ""
@@ -31,35 +31,35 @@ final class FileDialog(val title: String, startDir: String, val mode: FileDialog
 
   def show(): Unit = { isOpen.value = true; listed = ""; error = "" }
   def isShown: Boolean = isOpen.value
-  def currentDir: String = dir.value
+  def currentDir: Path = Paths.get(dir.value)
 
   private def normalize(p: String): String =
     try Paths.get(if p.isEmpty then "/" else p).toAbsolutePath.normalize.toString catch case _: Exception => "/"
 
   private def refresh(): Unit =
     listed = dir.value
-    entries = FileDialog.list(dir.value, extensions, mode == FileDialogMode.OpenFolder)
+    entries = FileDialog.list(Paths.get(dir.value), extensions, mode == FileDialogMode.OpenFolder)
     error = if entries.isEmpty && !Files.isDirectory(Paths.get(dir.value)) then s"Not a directory: ${dir.value}" else ""
 
   // window bodies run in the deferred overlay pass, i.e. after `update` returned: results surface on the next call
-  private var pending: Option[String] = None
+  private var pending: Option[Path] = None
 
-  def update(ui: Ui): Option[String] =
+  def update(ui: Ui): Option[Path] =
     val ready = pending; pending = None
     if isOpen.value then
       if listed != dir.value then refresh()
-      ui.window(title, Point(120, 80), 520, Some(isOpen)) { w =>
+      ui.closableWindow(title, isOpen, Point(120, 80), 520) { w =>
         val ctx = w.ctx
         // path bar: parent button + editable path
         w.horizontal { h =>
           if h.button("↑ Up").clicked then
             Option(Paths.get(dir.value).getParent).foreach(p => dir.value = p.toString)
           val pathVar = Var(dir.value)
-          if h.textEdit(pathVar, width = Some(400)).changed && Files.isDirectory(Paths.get(pathVar.value)) then dir.value = normalize(pathVar.value)
+          if h.textEdit(pathVar, width = 400).changed && Files.isDirectory(Paths.get(pathVar.value)) then dir.value = normalize(pathVar.value)
         }
-        if error.nonEmpty then w.label(error, Some(w.style.danger))
+        if error.nonEmpty then w.label(error, w.style.danger)
         rowRects = Vector.empty
-        w.scrollArea(220, Some(496)) { s =>
+        w.scrollArea(220, 496) { s =>
           entries.foreach { e =>
             val label = (if e.isDir then "▸ " else "   ") + e.name
             val l = ctx.layout(label, w.style.fontSize)
@@ -75,16 +75,16 @@ final class FileDialog(val title: String, startDir: String, val mode: FileDialog
                 else if mode == FileDialogMode.OpenFolder then fileName.value = e.name
               else
                 fileName.value = e.name
-                if r.doubleClicked && mode == FileDialogMode.OpenFile then { pending = Some(Paths.get(dir.value, e.name).toString); isOpen.value = false }
+                if r.doubleClicked && mode == FileDialogMode.OpenFile then { pending = Some(Paths.get(dir.value, e.name)); isOpen.value = false }
           }
         }
-        if mode != FileDialogMode.OpenFolder then w.horizontal { h => h.label("Name:"); h.textEdit(fileName, width = Some(440)) }
+        if mode != FileDialogMode.OpenFolder then w.horizontal { h => h.label("Name:"); h.textEdit(fileName, width = 440) }
         w.horizontal { h =>
           val confirmLabel = mode match { case FileDialogMode.OpenFile => "Open"; case FileDialogMode.SaveFile => "Save"; case FileDialogMode.OpenFolder => "Choose this folder" }
           if h.button(confirmLabel).clicked then
             mode match
-              case FileDialogMode.OpenFolder => pending = Some(if fileName.value.nonEmpty then Paths.get(dir.value, fileName.value).toString else dir.value)
-              case _ if fileName.value.nonEmpty => pending = Some(Paths.get(dir.value, fileName.value).toString)
+              case FileDialogMode.OpenFolder => pending = Some(if fileName.value.nonEmpty then Paths.get(dir.value, fileName.value) else Paths.get(dir.value))
+              case _ if fileName.value.nonEmpty => pending = Some(Paths.get(dir.value, fileName.value))
               case _ => ()
             if pending.isDefined then isOpen.value = false
           if h.button("Cancel").clicked then isOpen.value = false
@@ -94,9 +94,9 @@ final class FileDialog(val title: String, startDir: String, val mode: FileDialog
 
 object FileDialog:
   /** Directory listing: folders first, then files (filtered by extension), each sorted case-insensitively; hidden entries skipped. */
-  def list(dir: String, extensions: Seq[String], foldersOnly: Boolean = false): Vector[FileEntry] =
+  def list(dir: Path, extensions: Seq[String], foldersOnly: Boolean = false): Vector[FileEntry] =
     try
-      val stream = Files.newDirectoryStream(Paths.get(dir))
+      val stream = Files.newDirectoryStream(dir)
       try
         val all = stream.iterator.asScala.toVector.flatMap { p =>
           val name = p.getFileName.toString

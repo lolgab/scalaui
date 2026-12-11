@@ -163,9 +163,9 @@ final class MacHelperWindow private (pid: Int, toHelper: Int, fromHelper: Int, t
     case E_DROP =>
       val kind = gi(); val x = gf(); val y = gf(); val ps = paths(gs())
       kind match
-        case 1 => if ps != hoverPaths then { hoverPaths = ps; pending += Event.FilesHovered(ps, x, y) }
+        case 1 => if ps != hoverPaths then { hoverPaths = ps; pending += Event.FilesHovered(ps.map(java.nio.file.Paths.get(_)), x, y) }
         case 2 => hoverPaths = Nil; pending += Event.FilesHoverCancelled
-        case _ => hoverPaths = Nil; pending += Event.FilesDropped(ps, x, y)
+        case _ => hoverPaths = Nil; pending += Event.FilesDropped(ps.map(java.nio.file.Paths.get(_)), x, y)
     case E_MOVED => pos = (gf().round.toInt, gf().round.toInt); fullscreen = gi() != 0
     case E_REPLY => val id = gi(); val ok = gi() != 0; val data = gb(); replies(id) = if ok then Some(data) else None
     case E_PRESENTED => presenting = false

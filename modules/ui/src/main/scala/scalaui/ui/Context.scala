@@ -8,10 +8,28 @@ import scalaui.shaping.Shaper
 import scalaui.text.*
 import scala.collection.mutable
 
-/** A mutable cell the widgets read and write, e.g. `val name = Var("")`. */
-final class Var[T](var value: T)
+/** A mutable cell the widgets read and write: `val name = Var("")`, then `name.value`, `name.value = "x"` or
+  * `count.update(_ + 1)`. [[zoom]] gives a view on part of the value, such as one field of a case class, that writes back
+  * through this cell: `settings.zoom(_.volume)((s, v) => s.copy(volume = v))`.
+  */
+abstract class Var[T]:
+  def value: T
+  def value_=(v: T): Unit
+  /** Replaces the value with `f` applied to it. */
+  final def update(f: T => T): Unit = value = f(value)
+  /** A cell showing `get` of this one's value; writing it stores `set(value, part)` here. */
+  final def zoom[U](get: T => U)(set: (T, U) => T): Var[U] =
+    val outer = this
+    new Var[U]:
+      def value: U = get(outer.value)
+      def value_=(v: U): Unit = outer.value = set(outer.value, v)
+  override def toString: String = s"Var($value)"
+
 object Var:
-  def apply[T](v: T): Var[T] = new Var(v)
+  def apply[T](initial: T): Var[T] = new Var[T]:
+    private var current = initial
+    def value: T = current
+    def value_=(v: T): Unit = current = v
 
 /** What a widget reports back after being laid out and interacted with this frame. */
 final case class Response(rect: Rect, hovered: Boolean = false, pressed: Boolean = false, clicked: Boolean = false,
@@ -192,7 +210,7 @@ final class Context(val backend: GpuBackend):
     toasts.reverseIterator.foreach { t =>
       val age = now - t.born
       val a = math.min(1.0, math.min(age / 0.15, (t.life + 0.3 - age) / 0.3)).max(0.0)
-      val l = layout(t.text, style.fontSize, maxWidth = Some(320))
+      val l = layout(t.text, style.fontSize, maxWidth = 320)
       val w = l.width + 62; val h = math.max(l.height + 20, 44.0)
       val rect = Rect(canvas.width - 16 - w, y - h + (1 - a) * 10, canvas.width - 16, y + (1 - a) * 10)
       val (icon, col) = t.kind match
@@ -375,12 +393,13 @@ final class Context(val backend: GpuBackend):
       secondaryClicked = hovered && input.secondaryPressed)
 
   // --- text ---
-  private val layoutCache = mutable.HashMap.empty[(String, Double, Boolean, Option[Double], Weight, Double), TextLayout]
-  def layout(text: String, size: Double, monospace: Boolean = false, maxWidth: Option[Double] = None, weight: Weight = Weight.Regular, tracking: Double = 0.0): TextLayout =
+  private val layoutCache = mutable.HashMap.empty[(String, Double, Boolean, Double, Weight, Double), TextLayout]
+  /** Shapes and lays out `text`, wrapped at `maxWidth` (unbounded by default); cached across frames. */
+  def layout(text: String, size: Double, monospace: Boolean = false, maxWidth: Double = Double.PositiveInfinity, weight: Weight = Weight.Regular, tracking: Double = 0.0): TextLayout =
     if layoutCache.size > 4000 then layoutCache.clear()
     layoutCache.getOrElseUpdate((text, size, monospace, maxWidth, weight, tracking),
       TextLayout.layout(text, shaper(monospace = monospace, weight = weight), size, maxWidth, tracking = tracking))
   /** Lays out `text` on a type-scale rung. */
-  def layout(text: String, rung: TypeRung): TextLayout = layout(text, rung.size, false, None, rung.weight, rung.trackingPx)
+  def layout(text: String, rung: TypeRung): TextLayout = layout(text, rung.size, false, Double.PositiveInfinity, rung.weight, rung.trackingPx)
   def paintText(l: TextLayout, pos: Point, color: Color): Unit = renderer.draw(canvas, l, pos, color)
   def paintRich(l: RichLayout, pos: Point): Unit = renderer.drawRich(canvas, l, pos)

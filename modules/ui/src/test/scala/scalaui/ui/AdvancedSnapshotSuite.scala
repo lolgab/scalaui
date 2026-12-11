@@ -7,16 +7,16 @@ class AdvancedSnapshotSuite extends scalaui.testkit.LoggedSuite:
   test("code editor with line numbers and scrolling") {
     val h = new SnapshotHarness(360, 190)
     val v = Var("def main(args: Array[String]): Unit =\n  println(\"hello\")\n  val xs = List(1, 2, 3)\n  xs.foreach(println)\n\n// a long comment line that wraps around because it does not fit in the editor width at all\nend main\nline 8\nline 9")
-    var img = h.render(_.textEdit(v, multiline = true, mono = true, maxRows = 6, lineNumbers = true, rows = 6))
+    var img = h.render(_.textArea(v, mono = true, maxRows = 6, lineNumbers = true, rows = 6))
     h.ctx.edits.values.foreach(_.scrollY = 20)
-    img = h.render(_.textEdit(v, multiline = true, mono = true, maxRows = 6, lineNumbers = true, rows = 6))
+    img = h.render(_.textArea(v, mono = true, maxRows = 6, lineNumbers = true, rows = 6))
     Snapshot.check("code-editor", img)
   }
   test("splitter, rating, closable tabs, progress variants") {
     val h = new SnapshotHarness(420, 330)
     val f = Var(0.4); val r = Var(3); val sel = Var(1)
     val img = h.render { ui =>
-      ui.closableTabBar(sel, Seq("main.scala", "README.md", "build.sbt"))
+      ui.closableTabBar(sel, Seq("main.scala", "README.md", "build.sbt").indices, Seq("main.scala", "README.md", "build.sbt"))
       ui.space(4)
       ui.hSplit(f, height = 110)(l => { l.label("Left pane"); l.button("A") })(rt => { rt.label("Right pane"); rt.checkbox(Var(true), "B") })
       ui.rating(r)
@@ -29,7 +29,7 @@ class AdvancedSnapshotSuite extends scalaui.testkit.LoggedSuite:
     val st = new VirtualListState; st.selected = Some(2)
     val items = Var(Vector("Alpha", "Beta", "Gamma"))
     val img = h.render { ui =>
-      ui.virtualList(st, 100000, 24, 130)((i, u) => { u.label(s"Item number $i"); u.weak("row") })
+      ui.virtualList(0 until 100000, st, 24, 130)((i, u) => { u.label(s"Item number $i"); u.weak("row") })
       ui.space(6)
       ui.reorderList(items)((t, u) => u.label(t))
     }

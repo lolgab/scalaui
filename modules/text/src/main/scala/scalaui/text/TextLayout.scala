@@ -34,7 +34,7 @@ final class TextLayout(val text: String, val shaper: Shaper, val size: Double, v
 object TextLayout:
   /** Lays out `text`. `direction` is the paragraph direction (`Bidi.Auto` picks it from the first strong character);
     * `features` switch OpenType features on/off (e.g. `FontFeature("liga", 0)`) and `language` selects a language system (`Some("TRK ")`). */
-  def layout(text: String, shaper: Shaper, size: Double, maxWidth: Option[Double] = None, align: Align = Align.Left,
+  def layout(text: String, shaper: Shaper, size: Double, maxWidth: Double = Double.PositiveInfinity, align: Align = Align.Left,
       lineHeightScale: Double = 1.0, direction: Int = Bidi.Auto, features: Seq[FontFeature] = Nil,
       language: Option[String] = None, tracking: Double = 0.0): TextLayout =
     // Layouts are immutable and fully determined by these arguments (a Shaper is compared by identity), so repeated requests,
@@ -52,22 +52,22 @@ object TextLayout:
           }
           l
 
-  private final case class LayoutKey(text: String, shaper: Shaper, size: Double, maxWidth: Option[Double], align: Align, lineHeightScale: Double,
+  private final case class LayoutKey(text: String, shaper: Shaper, size: Double, maxWidth: Double, align: Align, lineHeightScale: Double,
       direction: Int, features: Seq[FontFeature], language: Option[String], tracking: Double)
   private val CacheMaxChars = 2000
   private val CacheMaxEntries = 1024
   private val cache = scala.collection.mutable.HashMap.empty[LayoutKey, TextLayout]
 
-  private def compute(text: String, shaper: Shaper, size: Double, maxWidth: Option[Double], align: Align, lineHeightScale: Double,
+  private def compute(text: String, shaper: Shaper, size: Double, maxWidth: Double, align: Align, lineHeightScale: Double,
       direction: Int, features: Seq[FontFeature], language: Option[String], tracking: Double): TextLayout =
     val font = shaper.font
     val s = size / font.unitsPerEm
     val ascent = font.ascent * s; val descent = -font.descent * s
     val lineH = (ascent + descent + font.lineGap * s) * lineHeightScale
-    val limit = maxWidth.getOrElse(Double.PositiveInfinity)
+    val limit = maxWidth
 
     val flow = Flow.flow(text, Vector(Run(0, text.length, shaper, size, tracking, features, language)), limit, direction)
-    val contentWidth = maxWidth.getOrElse(flow.map(_.width).maxOption.getOrElse(0.0))
+    val contentWidth = (if maxWidth.isInfinite then flow.map(_.width).maxOption.getOrElse(0.0) else maxWidth)
     val out = flow.zipWithIndex.map { case (fl, i) =>
       val x0 = align match
         case Align.Left => 0.0
@@ -86,7 +86,7 @@ object TextLayout:
 
   /** Lays out `text` as vertical text (columns right to left, glyphs top to bottom, upright CJK and sideways Latin per UAX #50);
     * see [[VerticalLayout.layout]]. */
-  def layoutVertical(text: String, shaper: Shaper, size: Double, maxHeight: Option[Double] = None, align: Align = Align.Left,
+  def layoutVertical(text: String, shaper: Shaper, size: Double, maxHeight: Double = Double.PositiveInfinity, align: Align = Align.Left,
       lineHeightScale: Double = 1.0, features: Seq[FontFeature] = Nil, language: Option[String] = None,
       tracking: Double = 0.0): VerticalLayout =
     VerticalLayout.layout(text, shaper, size, maxHeight, align, lineHeightScale, features, language, tracking)

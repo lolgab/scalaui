@@ -1,6 +1,7 @@
 package scalaui.dialogs
 
 import scalaui.window.{C, ObjC, Id, Os, PlatformDialogs}
+import java.nio.file.{Path, Paths}
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
 import ObjC.*
@@ -15,8 +16,16 @@ import ObjC.*
 
 /** Native file and message dialogs (rfd equivalent). All calls block until the dialog closes and must run on the main thread. */
 object Dialogs:
-  /** Shows a file-open panel; returns the chosen path. `extensions` like `Seq("png", "jpg")` filters (empty = any). */
-  def openFile(title: String = "Open", extensions: Seq[String] = Nil): Option[String] =
+  /** Shows a file-open panel; returns the chosen file. `extensions` like `Seq("png", "jpg")` filters (empty = any). */
+  def openFile(title: String = "Open", extensions: Seq[String] = Nil): Option[Path] = openFileName(title, extensions).map(Paths.get(_))
+
+  /** Shows a folder chooser; returns the chosen folder. */
+  def openDirectory(title: String = "Choose folder"): Option[Path] = openDirectoryName(title).map(Paths.get(_))
+
+  /** Shows a save panel pre-filled with `suggestedName`; returns the chosen destination. */
+  def saveFile(title: String = "Save", suggestedName: String = ""): Option[Path] = saveFileName(title, suggestedName).map(Paths.get(_))
+
+  private def openFileName(title: String, extensions: Seq[String]): Option[String] =
     Os.byOs(
       panel("NSOpenPanel", title, extensions) { p =>
         bool(p, "setCanChooseFiles:", true); bool(p, "setCanChooseDirectories:", false)
@@ -24,7 +33,7 @@ object Dialogs:
       winFile(title, extensions, save = false, ""),
       PlatformDialogs.backend.flatMap(_.openFile(title, extensions)))
 
-  def openDirectory(title: String = "Choose folder"): Option[String] =
+  private def openDirectoryName(title: String): Option[String] =
     Os.byOs(
       panel("NSOpenPanel", title, Nil) { p =>
         bool(p, "setCanChooseFiles:", false); bool(p, "setCanChooseDirectories:", true)
@@ -32,7 +41,7 @@ object Dialogs:
       winFolder(title),
       PlatformDialogs.backend.flatMap(_.openDirectory(title)))
 
-  def saveFile(title: String = "Save", suggestedName: String = ""): Option[String] =
+  private def saveFileName(title: String, suggestedName: String): Option[String] =
     Os.byOs(
       panel("NSSavePanel", title, Nil) { p =>
         if suggestedName.nonEmpty then send(p, "setNameFieldStringValue:", nsString(suggestedName))

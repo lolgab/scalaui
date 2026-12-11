@@ -5,7 +5,7 @@ import scalaui.shaping.Shaper
 
 class LayoutSuite extends scalaui.testkit.LoggedSuite:
   private val shaper = new Shaper(FontFace.notoSans)
-  private def lay(t: String, w: Option[Double] = None, a: Align = Align.Left) = TextLayout.layout(t, shaper, 16, w, a)
+  private def lay(t: String, w: Double = Double.PositiveInfinity, a: Align = Align.Left) = TextLayout.layout(t, shaper, 16, w, a)
 
   test("single line has one line, width = sum of advances") {
     val l = lay("Hello")
@@ -20,7 +20,7 @@ class LayoutSuite extends scalaui.testkit.LoggedSuite:
   }
   test("wraps at word boundaries within max width") {
     val one = lay("hello world foo bar baz")
-    val l = lay("hello world foo bar baz", Some(one.width / 3))
+    val l = lay("hello world foo bar baz", (one.width / 3))
     assert(l.lines.size >= 3)
     l.lines.foreach(ln => assert(ln.width <= one.width / 3 + 1e-6, s"line too wide: ${ln.width}"))
     // text is covered contiguously
@@ -29,14 +29,14 @@ class LayoutSuite extends scalaui.testkit.LoggedSuite:
     assertEquals(l.lines.last.end, l.text.length)
   }
   test("long word breaks by character") {
-    val l = lay("Supercalifragilistic", Some(40))
+    val l = lay("Supercalifragilistic", (40))
     assert(l.lines.size > 1)
     assertEquals(l.lines.map(_.glyphs.size).sum, 20)
   }
   test("center and right alignment") {
-    val c = lay("ab\nabcdefgh", Some(200), Align.Center)
+    val c = lay("ab\nabcdefgh", (200), Align.Center)
     assertEqualsDouble(c.lines.head.x, (200 - c.lines.head.width) / 2, 1e-6)
-    val r = lay("abc", Some(200), Align.Right)
+    val r = lay("abc", (200), Align.Right)
     assertEqualsDouble(r.lines.head.x + r.lines.head.width, 200, 1e-6)
   }
   test("caret and hit testing round trip") {

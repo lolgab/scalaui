@@ -7,11 +7,17 @@ import scalaui.geom.Vec2
 enum Weight:
   case Regular, Medium, SemiBold
 
+/** Which button of [[dialogButtons]] was pressed. */
+enum DialogChoice:
+  case Primary, Secondary
+
 enum ToastKind:
   case Info, Success, Warning, Error
 
 enum ButtonKind:
   case Default, Primary, Subtle, Danger
+  /** A default-style button filled with `fill`. */
+  case Tinted(fill: scalaui.color.Color)
 
 /** A rung of the type scale: size, letter-spacing (in em) and line-height factor. */
 final case class TypeRung(size: Double, tracking: Double = 0.0, lineHeight: Double = 1.0, weight: Weight = Weight.Regular):
@@ -82,6 +88,17 @@ final case class Style(
   /** `c` as a hover/press overlay on any surface: `text` at low alpha. */
   def overlay(alpha: Float): Color = text.withAlpha(alpha)
 
+  /** This style with `color` as its accent, and the colors derived from it (accentBright, onAccent, selection, checked)
+    * recomputed for a light or dark style. */
+  def withAccent(color: Color): Style =
+    val (h, s, v) = color.hsv
+    if dark then
+      copy(accent = color, accentBright = Color.fromHsv(h, s * 0.65f, math.min(1f, v + 0.12f)), onAccent = Color.rgb8(17, 20, 32),
+        selection = color.withAlpha(0.33f), checked = Color.fromHsv(h, math.min(1f, s * 0.7f), 0.38f))
+    else
+      copy(accent = color, accentBright = Color.fromHsv(h, s, v * 0.82f), onAccent = Color.White, selection = color.withAlpha(0.28f),
+        checked = Color.fromHsv(h, s * 0.12f, 0.98f))
+
 object Style:
   val Dark: Style = Style()
   val Light: Style = Style(
@@ -100,21 +117,3 @@ object Style:
     textDisabled = Color.rgb8(168, 168, 174), icon = Color.rgb8(66, 66, 72), groupLabel = Color.rgb8(112, 112, 120),
     shadow = Color(0, 0, 0, 0.22f)
   )
-
-  /** Parses a `#rrggbb` accent into a full light or dark accent set (accent, accentBright, onAccent, selection, checked). */
-  def withAccent(base: Style, hex: String): Style =
-    Color.hex(hex).fold(base) { c =>
-      val (h, s, v) = Color.toHsv(c)
-      if base.dark then
-        val bright = Color.fromHsv(h, s * 0.65f, math.min(1f, v + 0.12f))
-        base.copy(accent = c, accentBright = bright, onAccent = Color.rgb8(17, 20, 32), selection = c.withAlpha(0.33f),
-          checked = Color.fromHsv(h, math.min(1f, s * 0.7f), 0.38f))
-      else
-        base.copy(accent = c, accentBright = Color.fromHsv(h, s, v * 0.82f), onAccent = Color.White, selection = c.withAlpha(0.28f),
-          checked = Color.fromHsv(h, s * 0.12f, 0.98f))
-    }
-
-  /** Mixes `a` towards `b` by `t` in 0..1 (straight RGBA lerp), used for hover/press transitions. */
-  def mix(a: Color, b: Color, t: Double): Color =
-    val k = t.toFloat.max(0f).min(1f)
-    Color(a.r + (b.r - a.r) * k, a.g + (b.g - a.g) * k, a.b + (b.b - a.b) * k, a.a + (b.a - a.a) * k)

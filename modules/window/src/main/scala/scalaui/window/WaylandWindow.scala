@@ -378,7 +378,7 @@ final class WaylandWindow private (c: WlConn, requestedW: Int, requestedH: Int, 
         offerMimes.remove(offer)
         val paths = data.map(d => new String(d, "UTF-8").linesIterator.map(_.trim).filter(_.startsWith("file://"))
           .map(l => try new java.net.URI(l).getPath catch case _: Exception => l.drop(7)).toSeq).getOrElse(Nil)
-        if paths.nonEmpty then queue += Event.FilesDropped(paths, mouseX, mouseY) else queue += Event.FilesHoverCancelled
+        if paths.nonEmpty then queue += Event.FilesDropped(paths.map(java.nio.file.Paths.get(_)), mouseX, mouseY) else queue += Event.FilesHoverCancelled
     case 5 => // selection
       val offer = r.uint()
       dbg(s"selection offer=$offer mimes=${offerMimes.get(offer)}")
