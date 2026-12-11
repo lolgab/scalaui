@@ -73,9 +73,31 @@ typedef long (__attribute__((ms_abi)) *scalaui_veh_fn)(void *pointers);
 static scalaui_veh_fn scalaui_cosmo_crash;
 static char *scalaui_image_lo, *scalaui_image_hi;
 
+// SCALAUI_DEBUG: each exception the filter sees, written with Win32 calls only (it may run on any thread)
+static void *scalaui_veh_stderr;
+static int (__attribute__((ms_abi)) *scalaui_veh_write)(void *, const void *, uint32_t, uint32_t *, void *);
+static uint32_t (__attribute__((ms_abi)) *scalaui_veh_tid)(void);
+static char *scalaui_hex(char *p, uint64_t v) {
+    *p++ = ' ';
+    for (int i = 60; i >= 0; i -= 4) *p++ = "0123456789abcdef"[(v >> i) & 15];
+    return p;
+}
+static void scalaui_veh_log(char *record, void *context) {
+    char line[200], *p = line, *teb;
+    const char *tag = "scalaui: exception code/address/tid/rsp/limit/base:";
+    while (*tag) *p++ = *tag++;
+    __asm__("mov %%gs:0x30, %0" : "=r"(teb));
+    p = scalaui_hex(p, *(uint32_t *)record); p = scalaui_hex(p, (uint64_t)*(char **)(record + 16));
+    p = scalaui_hex(p, scalaui_veh_tid()); p = scalaui_hex(p, *(uint64_t *)((char *)context + 0x98)); // CONTEXT.Rsp
+    p = scalaui_hex(p, (uint64_t)*(char **)(teb + 16)); p = scalaui_hex(p, (uint64_t)*(char **)(teb + 8));
+    *p++ = '\n';
+    uint32_t n; scalaui_veh_write(scalaui_veh_stderr, line, (uint32_t)(p - line), &n, NULL);
+}
+
 static __attribute__((ms_abi)) long scalaui_cosmo_veh(void *pointers) {
     char *record = *(char **)pointers;          // EXCEPTION_POINTERS.ExceptionRecord
     char *address = *(char **)(record + 16);    // EXCEPTION_RECORD.ExceptionAddress
+    if (scalaui_veh_write) scalaui_veh_log(record, ((void **)pointers)[1]);
     if (scalaui_cosmo_crash && address >= scalaui_image_lo && address < scalaui_image_hi) return scalaui_cosmo_crash(pointers);
     return 0;                                   // EXCEPTION_CONTINUE_SEARCH
 }
@@ -148,6 +170,18 @@ void scalaui_cosmo_filter_exceptions(void) {
         while (query(hi, &m, sizeof m) && m.allocationBase == lo) hi = m.base + m.size;
         if (debug) fprintf(stderr, "scalaui: exception filter: stack %p-%p, thread bounds were %p-%p\n", (void *)lo, (void *)hi, (void *)*stackLimit, (void *)*stackBase);
         *stackLimit = lo; *stackBase = hi;
+    }
+    if (debug) {
+        void *(__attribute__((ms_abi)) *stdHandle)(uint32_t) = GetProcAddress(k32, "GetStdHandle");
+        scalaui_veh_tid = GetProcAddress(k32, "GetCurrentThreadId");
+        scalaui_veh_stderr = stdHandle((uint32_t)-12); // STD_ERROR_HANDLE
+        scalaui_veh_write = GetProcAddress(k32, "WriteFile");
+        // exceptions that kernel32 raises and handles itself: these must come back, not end the program
+        int (__attribute__((ms_abi)) *badRead)(const void *, size_t) = GetProcAddress(k32, "IsBadReadPtr");
+        void (__attribute__((ms_abi)) *debugString)(const char *) = GetProcAddress(k32, "OutputDebugStringA");
+        fprintf(stderr, "scalaui: exception filter: self-test IsBadReadPtr(NULL) = %d\n", badRead(NULL, 1));
+        debugString("scalaui");
+        fprintf(stderr, "scalaui: exception filter: self-test OutputDebugString returned\n");
     }
 }
 #else
