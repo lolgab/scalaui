@@ -1,0 +1,111 @@
+// What a screen reader's UI Automation sees of a scalaui window's native menu, through the native COM client
+// (IUIAutomation, with UIAutomationCore's own Win32 proxies; the .NET client on CI runners shows no standard Win32
+// parts). Run `<app> smoke 900` first, then this. It dumps the window's raw tree, opens File with
+// WM_SYSCOMMAND(SC_KEYMENU, 'f') as Alt+F does, prints the focused element and the open popup's items, and invokes Open.
+// Exit code 0 when the menu bar, the popup's "Open" item and focus on it were all seen.
+//
+//   clang++ tools/uia_menu_probe.cpp -o uia_menu_probe.exe -lole32 -loleaut32 -luser32
+#include <windows.h>
+#include <uiautomation.h>
+#include <stdio.h>
+#include <string>
+
+static IUIAutomation *uia;
+
+static std::string narrow(BSTR b) {
+    if (!b) return "";
+    int n = WideCharToMultiByte(CP_UTF8, 0, b, -1, 0, 0, 0, 0);
+    std::string s(n, 0);
+    WideCharToMultiByte(CP_UTF8, 0, b, -1, &s[0], n, 0, 0);
+    s.resize(n ? n - 1 : 0);
+    return s;
+}
+static std::string describe(IUIAutomationElement *e) {
+    if (!e) return "none";
+    BSTR name = NULL, cls = NULL; CONTROLTYPEID type = 0;
+    e->get_CurrentName(&name); e->get_CurrentClassName(&cls); e->get_CurrentControlType(&type);
+    char buf[512];
+    snprintf(buf, sizeof buf, "type %d name '%s' class '%s'", (int)type, narrow(name).c_str(), narrow(cls).c_str());
+    SysFreeString(name); SysFreeString(cls);
+    return buf;
+}
+static bool nameStarts(IUIAutomationElement *e, const char *prefix) {
+    BSTR name = NULL; e->get_CurrentName(&name);
+    bool r = narrow(name).rfind(prefix, 0) == 0;
+    SysFreeString(name);
+    return r;
+}
+// prints the raw tree under `e` to `depth`; returns whether an element of `type` was seen
+static bool dump(IUIAutomationTreeWalker *walker, IUIAutomationElement *e, int depth, int maxDepth, CONTROLTYPEID type) {
+    bool seen = false;
+    IUIAutomationElement *c = NULL;
+    walker->GetFirstChildElement(e, &c);
+    while (c) {
+        printf("probe: %*s%s\n", depth * 2, "", describe(c).c_str());
+        CONTROLTYPEID t = 0; c->get_CurrentControlType(&t);
+        if (t == type) seen = true;
+        if (depth < maxDepth && dump(walker, c, depth + 1, maxDepth, type)) seen = true;
+        IUIAutomationElement *next = NULL;
+        walker->GetNextSiblingElement(c, &next);
+        c->Release();
+        c = next;
+    }
+    return seen;
+}
+
+int main() {
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    if (FAILED(CoCreateInstance(__uuidof(CUIAutomation), NULL, CLSCTX_INPROC_SERVER, __uuidof(IUIAutomation), (void **)&uia))) {
+        printf("probe: no IUIAutomation\n");
+        return 2;
+    }
+    HWND hwnd = NULL;
+    for (int i = 0; i < 100 && !hwnd; i++) { hwnd = FindWindowW(L"ScalauiWindow", NULL); if (!hwnd) Sleep(100); }
+    if (!hwnd) { printf("probe: no scalaui window\n"); return 3; }
+    Sleep(1000);
+    IUIAutomationElement *win = NULL;
+    uia->ElementFromHandle(hwnd, &win);
+    IUIAutomationTreeWalker *raw = NULL;
+    uia->get_RawViewWalker(&raw);
+    printf("probe: window %s\n", describe(win).c_str());
+    bool menuBar = dump(raw, win, 1, 2, UIA_MenuBarControlTypeId);
+    printf("probe: menu bar in the tree: %s\n", menuBar ? "yes" : "no");
+
+    PostMessageW(hwnd, WM_SYSCOMMAND, SC_KEYMENU, 'f');
+    HWND popup = NULL;
+    for (int i = 0; i < 30 && !popup; i++) { Sleep(100); popup = FindWindowW(L"#32768", NULL); }
+    Sleep(300);
+    IUIAutomationElement *focused = NULL;
+    uia->GetFocusedElement(&focused);
+    printf("probe: focused while File is open: %s\n", describe(focused).c_str());
+    bool focusOnOpen = focused && nameStarts(focused, "Open");
+    bool openSeen = false;
+    if (popup) {
+        IUIAutomationElement *menu = NULL;
+        uia->ElementFromHandle(popup, &menu);
+        printf("probe: popup %s\n", describe(menu).c_str());
+        IUIAutomationCondition *all = NULL;
+        uia->CreateTrueCondition(&all);
+        IUIAutomationElementArray *items = NULL;
+        if (menu && SUCCEEDED(menu->FindAll(TreeScope_Descendants, all, &items)) && items) {
+            int n = 0; items->get_Length(&n);
+            for (int i = 0; i < n; i++) {
+                IUIAutomationElement *it = NULL; items->GetElement(i, &it);
+                printf("probe:   %s\n", describe(it).c_str());
+                if (!openSeen && nameStarts(it, "Open")) {
+                    openSeen = true;
+                    IUIAutomationInvokePattern *inv = NULL;
+                    if (SUCCEEDED(it->GetCurrentPatternAs(UIA_InvokePatternId, __uuidof(IUIAutomationInvokePattern), (void **)&inv)) && inv) {
+                        HRESULT hr = inv->Invoke();
+                        printf("probe: invoked Open: hr=%08lx\n", (unsigned long)hr);
+                        inv->Release();
+                    }
+                }
+                it->Release();
+            }
+        }
+    } else printf("probe: no popup menu window\n");
+    if (!openSeen) PostMessageW(hwnd, WM_KEYDOWN, VK_ESCAPE, 0); // close the menu if it is still open
+    printf("probe: menu bar %s, Open in the popup %s, focus on Open %s\n", menuBar ? "yes" : "no", openSeen ? "yes" : "no", focusOnOpen ? "yes" : "no");
+    return menuBar && openSeen && focusOnOpen ? 0 : 1;
+}

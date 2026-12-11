@@ -142,6 +142,21 @@ jobs:
         shell: powershell
         run: tools/uia_check.ps1 (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
 
+      # the native menu as the native UI Automation client (with Windows' own Win32 proxies) sees it
+      - name: UI Automation menu probe (Windows)
+        if: always() && runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          clang++ tools/uia_menu_probe.cpp -o uia_menu_probe.exe -lole32 -loleaut32 -luser32
+          $exe = (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
+          $p = Start-Process -FilePath $exe -ArgumentList "smoke", "900" -PassThru -RedirectStandardOutput probe-smoke.txt
+          .\uia_menu_probe.exe
+          $code = $LASTEXITCODE
+          $p.WaitForExit()
+          Get-Content probe-smoke.txt | Select-String "MenuAction|smoke: done"
+          exit $code
+
       - name: Screenshots (Windows)
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v4
