@@ -28,7 +28,7 @@ import scala.scalanative.unsigned.*
 
 /** Native dialogs that a window backend serves from outside the process (the Intel Mac helper of Cosmopolitan builds):
   * the `dialogs` module uses it where it has no native binding. */
-object PlatformDialogs:
+private[scalaui] object PlatformDialogs:
   trait Backend:
     def openFile(title: String, extensions: Seq[String]): Option[String]
     def openDirectory(title: String): Option[String]

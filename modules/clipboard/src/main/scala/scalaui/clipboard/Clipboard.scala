@@ -20,7 +20,7 @@ import ObjC.*
 
 /** System clipboard (arboard equivalent): text and PNG images. macOS, Windows and X11. */
 object Clipboard:
-  def getText(): Option[String] = Os.byOs(macGetText(), winGetText(), PlatformClipboard.get())
+  def readText(): Option[String] = Os.byOs(macGetText(), winGetText(), PlatformClipboard.get())
 
   private def macGetText(): Option[String] =
     val pool = send(send(cls("NSAutoreleasePool"), "alloc"), "init")
@@ -46,7 +46,7 @@ object Clipboard:
             Some(sb.toString.replace("\r\n", "\n"))
       finally Win.CloseClipboard()
 
-  def setText(text: String): Unit = Os.byOs(macSetText(text), winSetText(text), PlatformClipboard.set(text))
+  def writeText(text: String): Unit = Os.byOs(macSetText(text), winSetText(text), PlatformClipboard.set(text))
 
   private def macSetText(text: String): Unit =
     val pool = send(send(cls("NSAutoreleasePool"), "alloc"), "init")
@@ -72,7 +72,7 @@ object Clipboard:
   // --- images (PNG bytes; decode with `scalaui.codecs`) ---
 
   /** The clipboard's image as PNG-encoded bytes, if it holds one. */
-  def getImagePng(): Option[Array[Byte]] = Os.byOs(macGetImagePng(), winGetImagePng(), PlatformClipboard.getData("image/png"))
+  def readPng(): Option[Array[Byte]] = Os.byOs(macGetImagePng(), winGetImagePng(), PlatformClipboard.getData("image/png"))
 
   private def macGetImagePng(): Option[Array[Byte]] =
     val pool = send(send(cls("NSAutoreleasePool"), "alloc"), "init")
@@ -99,7 +99,7 @@ object Clipboard:
       finally Win.CloseClipboard()
 
   /** Replaces the clipboard contents with a PNG image. */
-  def setImagePng(png: Array[Byte]): Unit = Os.byOs(macSetImagePng(png), winSetImagePng(png), PlatformClipboard.setData(Map("image/png" -> png)))
+  def writePng(png: Array[Byte]): Unit = Os.byOs(macSetImagePng(png), winSetImagePng(png), PlatformClipboard.setData(Map("image/png" -> png)))
 
   private def macSetImagePng(png: Array[Byte]): Unit =
     val pool = send(send(cls("NSAutoreleasePool"), "alloc"), "init")

@@ -145,8 +145,10 @@ trait MpvSurface:
   /** Seconds of video mpv has already buffered ahead of the picture on screen (its demuxer cache), 0 if unknown. Data handed
     * to the player is not "behind" the player's position until this much of it has played. */
   def cacheSeconds: Double = 0.0
-  /** Pauses or resumes playback (mpv's `pause` property). A paused player stops reading the pipe, which back-pressures the feeder. */
-  def setPause(paused: Boolean): Unit = ()
+  /** Whether playback is paused (mpv's `pause` property): `player.paused = true`. A paused player stops reading the pipe,
+    * which back-pressures the feeder. */
+  def paused: Boolean = false
+  def paused_=(paused: Boolean): Unit = ()
   /** Stops playback and releases the render context, the player and the pipe. Idempotent. */
   def close(): Unit
 
@@ -384,7 +386,10 @@ object MpvSurface:
     // Pausing is queued to mpv instead of set synchronously. A synchronous call from the UI thread can wait on mpv's core, which
     // in turn can wait on its video-output thread, which needs the UI thread to call render: a deadlock that showed up as the
     // player freezing after pausing and resuming. The command goes through `propLock` only (never the render lock).
-    override def setPause(paused: Boolean): Unit = propLock.synchronized {
+    @volatile private var pausedNow = false
+    override def paused: Boolean = pausedNow
+    override def paused_=(paused: Boolean): Unit = propLock.synchronized {
+      pausedNow = paused
       if !closed then Zone {
         val args = stackalloc[CString](4)
         args(0) = c"set"; args(1) = c"pause"; args(2) = if paused then c"yes" else c"no"; args(3) = null

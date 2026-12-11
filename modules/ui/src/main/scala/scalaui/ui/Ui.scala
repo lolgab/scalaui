@@ -676,9 +676,9 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
           case _ if k.mods.shortcut =>
             k.chars.toLowerCase match
               case "a" => edit = edit.selectAll
-              case "c" => if edit.hasSelection then Clipboard.setText(edit.selected)
-              case "x" => if edit.hasSelection then { Clipboard.setText(edit.selected); edit = edit.deleteSelection; kind = 2; forceStep = true }
-              case "v" => Clipboard.getText().foreach { t => edit = edit.insert(if multiline then t else t.replace("\n", " ").replace("\r", "")); kind = 1; forceStep = true }
+              case "c" => if edit.hasSelection then Clipboard.writeText(edit.selected)
+              case "x" => if edit.hasSelection then { Clipboard.writeText(edit.selected); edit = edit.deleteSelection; kind = 2; forceStep = true }
+              case "v" => Clipboard.readText().foreach { t => edit = edit.insert(if multiline then t else t.replace("\n", " ").replace("\r", "")); kind = 1; forceStep = true }
               case "z" if !shift => st.undo.lastOption.foreach { u => st.undo.remove(st.undo.length - 1); st.redo += edit; edit = u; st.lastKind = 0 }
               case "z" | "y" => st.redo.lastOption.foreach { u => st.redo.remove(st.redo.length - 1); st.undo += edit; edit = u; st.lastKind = 0 }
               case _ => ()
@@ -763,10 +763,10 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
         if e.text != cur.text then { st.record(cur, kind, true); value.value = e.text; r = r.copy(changed = true) }
         st.cursor = e.cursor; st.anchor = e.anchor; ctx.focusId = id
       val mod = if scala.util.Properties.isMac then "Cmd+" else "Ctrl+"
-      if m.menuItem("Cut", mod + "X").clicked && cur.hasSelection then { Clipboard.setText(cur.selected); commit(cur.deleteSelection, 2) }
-      if m.menuItem("Copy", mod + "C").clicked && cur.hasSelection then { Clipboard.setText(cur.selected); ctx.focusId = id }
+      if m.menuItem("Cut", mod + "X").clicked && cur.hasSelection then { Clipboard.writeText(cur.selected); commit(cur.deleteSelection, 2) }
+      if m.menuItem("Copy", mod + "C").clicked && cur.hasSelection then { Clipboard.writeText(cur.selected); ctx.focusId = id }
       if m.menuItem("Paste", mod + "V").clicked then
-        Clipboard.getText().foreach { t => commit(cur.insert(if multiline then t else t.replace("\n", " ").replace("\r", "")), 1) }
+        Clipboard.readText().foreach { t => commit(cur.insert(if multiline then t else t.replace("\n", " ").replace("\r", "")), 1) }
       m.separator()
       if m.menuItem("Select All", mod + "A").clicked then commit(cur.selectAll, 0)
     }

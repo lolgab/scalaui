@@ -16,10 +16,10 @@ import scalaui.clipboard.Clipboard
 
 | Method | Description |
 |---|---|
-| `getText(): Option[String]` | UTF-8 text, if any |
-| `setText(text)` | replaces the clipboard text |
-| `getImagePng(): Option[Array[Byte]]` | an image on the clipboard as PNG bytes |
-| `setImagePng(png)` | puts a PNG image on the clipboard |
+| `readText(): Option[String]` | UTF-8 text, if any |
+| `writeText(text)` | replaces the clipboard text |
+| `readPng(): Option[Array[Byte]]` | an image on the clipboard as PNG bytes |
+| `writePng(png)` | puts a PNG image on the clipboard |
 
 ## Platforms
 
@@ -30,7 +30,7 @@ import scalaui.clipboard.Clipboard
 | Linux (X11) | selection protocol with `CLIPBOARD`, `UTF8_STRING`, `TARGETS`; INCR transfers in both directions for large text; `image/png` without INCR |
 | Linux (Wayland) | the data-device protocol |
 
-On Linux the selection is owned by the application's window, so create a window first (`App.run` does); without one `getText` returns `None` and `setText` does nothing. The `ui` text editor uses this module for copy and paste.
+On Linux the selection is owned by the application's window, so create a window first (`App.run` does); without one `readText()` returns `None` and `writeText` does nothing. The `ui` text editor uses this module for copy and paste.
 
 ## Example
 
@@ -38,13 +38,13 @@ On Linux the selection is owned by the application's window, so create a window 
 import scalaui.clipboard.Clipboard
 import scalaui.codecs.*
 
-Clipboard.setText("hello")
-val t = Clipboard.getText()
+Clipboard.writeText("hello")
+val t = Clipboard.readText()
 
 // copy an image
 val img = Image.decode(pngOrJpegBytes)
-Clipboard.setImagePng(Image.encode(img, ImageFormat.Png))
+Clipboard.writePng(Image.encode(img, ImageFormat.Png))
 
 // paste an image
-Clipboard.getImagePng().foreach { png => val pasted = Image.decode(png) }
+Clipboard.readPng().foreach { png => val pasted = Image.decode(png) }
 ```
