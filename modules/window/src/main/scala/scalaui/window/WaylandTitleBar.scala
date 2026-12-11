@@ -22,7 +22,6 @@ private[window] final class WaylandTitleBar(c: WlConn, compositor: Int, subcompo
   private var width = 0; private var scale = 1; private var title = ""; private var active = true; private var maximized = false
   private var hovered = -1 // button under the pointer: 0 minimize, 1 maximize, 2 close
   private var visible = true
-  private var buffer = 0
 
   /** Redraws when anything shown changed. */
   def update(width: Int, scale: Int, title: String, active: Boolean, maximized: Boolean): Unit =
@@ -103,7 +102,6 @@ private[window] final class WaylandTitleBar(c: WlConn, compositor: Int, subcompo
     c.send(surface, 1, new WlArgs().obj(id).int(0).int(0))      // attach
     c.send(surface, 9, new WlArgs().int(0).int(0).int(w).int(h)) // damage_buffer
     c.send(surface, 6)                                           // commit
-    buffer = id
 
   private def fill(px: Array[Int], w: Int, x0: Int, y0: Int, fw: Int, fh: Int, color: Int): Unit =
     val h = px.length / w
