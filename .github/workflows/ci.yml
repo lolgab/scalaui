@@ -190,9 +190,25 @@ jobs:
       - name: Smoke (Linux, X11 + lavapipe)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers libvulkan1
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers libvulkan1 \
+            dbus dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0
           chmod +x scalaui-demo.com
           SCALAUI_DEBUG=1 xvfb-run -a -s "-screen 0 1280x1024x24" sh ./scalaui-demo.com smoke 60
+      - uses: actions/checkout@v4
+        if: runner.os == 'Linux'
+        with: { path: src, sparse-checkout: tools }
+      # AT-SPI (what Orca uses): the demo's tree, text interfaces, signals and actions, read by libatspi
+      - name: AT-SPI (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24" dbus-run-session -- bash -c '
+            /usr/libexec/at-spi-bus-launcher --launch-immediately >/dev/null 2>&1 &
+            sleep 2
+            sh ./scalaui-demo.com > demo.log 2>&1 &
+            sleep 8
+            timeout 120 python3 src/tools/atspi_check.py; rc=$?
+            tail -5 demo.log
+            exit $rc'
       - name: Smoke (macOS)
         if: runner.os == 'macOS'
         run: |

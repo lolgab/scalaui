@@ -18,7 +18,9 @@ def smoke(frames: Int): Unit =
   win.setMenuBar(Seq(MenuEntry.Submenu("File", Seq(MenuEntry.Item("Open", 7, "mod+o"), MenuEntry.Separator,
     MenuEntry.Submenu("Recent", Seq(MenuEntry.Item("a.txt", 8)))))))
   win.setAccessibility(Seq(AccessNode(AccessRole.Button, "OK", Rect(20, 60, 120, 90)),
-    AccessNode(AccessRole.TextInput, "Name", Rect(20, 100, 220, 130), "hello", text = Some(AccessText(5, 5, 5)))))
+    AccessNode(AccessRole.TextInput, "Name", Rect(20, 100, 220, 130), "hello wide world", text = Some(AccessText(16, 16, 16))),
+    AccessNode(AccessRole.CheckBox, "Agree", Rect(20, 140, 140, 165), checked = Some(false)),
+    AccessNode(AccessRole.Slider, "Volume", Rect(20, 175, 220, 195), "0.35")))
   step(s"native menus ${win.hasNativeMenus}")
   val gpu = GpuBackend.create(win)
   step(s"gpu ${gpu.getClass.getSimpleName}")
@@ -37,7 +39,7 @@ def smoke(frames: Int): Unit =
     f += 1
     Thread.sleep(16)
   step(s"frames $f events ${events.size}")
-  events.filterNot(_.isInstanceOf[Event.MouseMoved]).take(20).foreach(e => step(s"  $e"))
+  events.filterNot(_.isInstanceOf[Event.MouseMoved]).take(40).foreach(e => step(s"  $e"))
   val probe = s"scalaui smoke ${System.nanoTime()}"
   scalaui.clipboard.Clipboard.setText(probe)
   val back = scalaui.clipboard.Clipboard.getText()
