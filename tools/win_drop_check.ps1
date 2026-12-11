@@ -10,6 +10,7 @@ $A = [System.Windows.Automation.AutomationElement]
 Add-Type -Namespace Win -Name Mouse -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 '@
 function FindWindowNamed([string]$name) {
     for ($i = 0; $i -lt 60; $i++) {
@@ -47,9 +48,12 @@ $log = "drop-smoke.txt"
 $p = Start-Process -FilePath $Exe -ArgumentList "smoke", "900" -PassThru -NoNewWindow -RedirectStandardOutput $log
 $null = $p.Handle
 $target = FindWindowNamed "scalaui smoke"
-$src = Start-Process powershell -ArgumentList "-NoProfile", "-STA", "-File", $script -PassThru
+$src = Start-Process powershell -ArgumentList "-NoProfile", "-STA", "-File", $script -PassThru -WindowStyle Hidden
 $from = FindWindowNamed "drag source"
 if (-not $target -or -not $from) { Write-Host "drop: FAIL windows not found (target $([bool]$target), source $([bool]$from))"; $p.Kill(); $src.Kill(); exit 1 }
+# nothing may cover the drop point (consoles of this job do otherwise): the target goes on top
+[void][Win.Mouse]::SetWindowPos([IntPtr]$target.Current.NativeWindowHandle, [IntPtr](-1), 0, 0, 0, 0, 3) # HWND_TOPMOST, NOMOVE|NOSIZE
+Start-Sleep -Milliseconds 300
 $t = $target.Current.BoundingRectangle; $s = $from.Current.BoundingRectangle
 $sx = [int]($s.Left + $s.Width / 2); $sy = [int]($s.Top + $s.Height / 2)
 $tx = [int]($t.Left + $t.Width / 2); $ty = [int]($t.Top + $t.Height / 2)
