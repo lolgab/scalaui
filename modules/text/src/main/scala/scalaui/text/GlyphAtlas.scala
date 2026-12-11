@@ -115,7 +115,7 @@ final class TextRenderer(val atlas: GlyphAtlas):
         val g0 = line.glyphs(gi); var gj = gi
         while gj + 1 < line.glyphs.size && line.glyphs(gj + 1).style == g0.style do gj += 1
         val gl = line.glyphs(gj); val x0 = g0.x; val x1 = gl.x + gl.advance
-        g0.style.background.foreach(bg => canvas.fillRect(Rect(origin.x + x0, origin.y + line.top, origin.x + x1, origin.y + line.top + line.height), bg))
+        if g0.style.background.a > 0 then canvas.fillRect(Rect(origin.x + x0, origin.y + line.top, origin.x + x1, origin.y + line.top + line.height), g0.style.background)
         gi = gj + 1
       line.glyphs.foreach { g =>
         atlas.get(g.font, g.glyph, g.style.size * scale, foreground = g.style.color).foreach { ag =>

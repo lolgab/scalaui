@@ -95,6 +95,14 @@ class PlatformInputSuite extends scalaui.testkit.LoggedSuite:
     assert(nodes.last.disabled && !nodes.head.disabled)
   }
 
+  test("menu item enabled and checked follow the values they are built from") {
+    val dark = Var(false); val canSave = Var(true)
+    val item = MenuItem("Dark", enabled = canSave.value, checked = dark.value)(dark.update(!_))
+    assert(!item.checked && item.enabled)
+    item.action(); canSave.value = false
+    assert(item.checked && !item.enabled)
+  }
+
   test("the drawn menu bar shows the app's menus and runs a chosen item's action") {
     var saved = 0
     val menus = Seq(Menu("File")(MenuItem("Save", "mod+s")(saved += 1), MenuSeparator, MenuItem("Quit")(())))

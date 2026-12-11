@@ -32,7 +32,16 @@ object App:
         val id = menuActions.size + 1
         menuActions(id) = i.action
         scalaui.window.MenuEntry.Item(i.title, id, i.shortcut, i.enabled, i.checked)
-    if menuBar.nonEmpty then win.setMenuBar(menuBar.map(nativeMenu))
+    // enabled/checked are by-name: native menus are reinstalled when any of them changes (ids stay the same: same order)
+    def menuStates: Seq[Boolean] =
+      def walk(n: MenuNode): Seq[Boolean] = n match
+        case m: Menu => m.entries.flatMap(walk)
+        case i: MenuItem => Seq(i.enabled, i.checked)
+        case MenuSeparator => Nil
+      menuBar.flatMap(walk)
+    var installedMenuStates = menuStates
+    def installMenus(): Unit = { menuActions.clear(); win.setMenuBar(menuBar.map(nativeMenu)) }
+    if menuBar.nonEmpty then installMenus()
     ctx.nativeMenus = menuBar.nonEmpty && win.hasNativeMenus
     val debug = sys.env.contains("SCALAUI_DEBUG")
     var running = true
@@ -50,6 +59,9 @@ object App:
           ctx.fullscreen = win.isFullscreen
           if menuBar.nonEmpty && !ctx.nativeMenus then root.drawnMenuBar(menuBar)
           frame(root)
+          if ctx.nativeMenus then
+            val states = menuStates
+            if states != installedMenuStates then { installedMenuStates = states; installMenus() }
           ctx.fullscreenRequest.foreach { f => ctx.fullscreenRequest = None; win.setFullscreen(f); dirty = math.max(dirty, 3) }
           val hadInput = ctx.input.anyEvent
           if sys.env.contains("SCALAUI_DEBUG") then System.err.println(s"frame dirty=$dirty input=$hadInput repaint=${ctx.repaintRequested}")

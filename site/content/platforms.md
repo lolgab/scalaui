@@ -30,7 +30,7 @@ description: What scalaui supports on macOS, Windows and Linux, and how well eac
 | Clipboard PNG image | yes | yes (`PNG` format) | X11 `image/png` (without INCR for images) |
 | File drag and drop in | yes | `WM_DROPFILES` | XDND on X11, data device on Wayland |
 | In-app drag and drop | yes (widgets) | yes | yes |
-| Native menu bar | yes | `SetMenu` | drawn fallback (`Ui.menuBar`) |
+| Native menu bar | yes | `SetMenu` | drawn by `App.run` at the top of the window |
 | Tray icon | `NSStatusItem` | `Shell_NotifyIconW` | not implemented |
 | Native file dialogs | `NSOpenPanel` / `NSSavePanel` | `GetOpenFileName` etc. | none: use the in-app `ui.FileDialog` |
 | Message and confirm dialogs | `NSAlert` | `MessageBoxW` | none |
@@ -51,7 +51,7 @@ Set `SCALAUI_ATSPI=0` to disable the Linux bridge.
 
 `X11Window` speaks the XIM protocol itself (no libX11): it finds the server through `XMODIFIERS=@im=name` or the root `XIM_SERVERS` property, connects over client messages and properties (`_XIM_XCONNECT`, `CONNECT`, `OPEN`, `ENCODING_NEGOTIATION`, `GET_IM_VALUES`, `CREATE_IC`, `SET_IC_VALUES`, `SET_IC_FOCUS`, `FORWARD_EVENT`, `COMMIT`, `SYNC`, `PREEDIT_START/DRAW/CARET/DONE`), prefers the on-the-spot (preedit callbacks) style and falls back to over-the-spot (it sends the caret through `Window.setImeRect`) or root-window styles. Committed text arrives as `Event.TextInput`, preedit as `Event.Composition`, and keys the server does not consume come back as ordinary `KeyDown`. With no server (or `SCALAUI_XIM=0`, or `XMODIFIERS=@im=none`) the old keyboard handling is used unchanged. `X11Window.inputMethodActive` tells whether a server is connected.
 
-The accessibility tree is built automatically: `label`, `heading`, `button`, `checkbox`, `radio`, `slider`, `progressBar`, `collapsing`, `comboBox`, `textEdit`, `hyperlink`, `toggleSwitch`, `selectableLabel` and tabs register nodes. A screen reader's press action is replayed as a click at the element's center.
+The accessibility tree is built automatically: `label`, `heading`, `button`, `checkbox`, `radio`, `slider`, `progressBar`, `collapsing`, `comboBox`, `textEdit`, `textArea`, `hyperlink`, `toggleSwitch`, `selectableLabel` and tabs register nodes. A screen reader's press action is replayed as a click at the element's center.
 
 ## How well is each platform verified?
 
