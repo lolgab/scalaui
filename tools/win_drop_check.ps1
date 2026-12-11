@@ -69,3 +69,4 @@ $out = Get-Content $log
 $out | Select-String "Files|smoke: done" | ForEach-Object { Write-Host $_ }
 if (-not ($out | Select-String -Quiet "FilesDropped\(.*win\.ini")) { Write-Host "drop: FAIL no FilesDropped with win.ini"; exit 1 }
 Write-Host "drop: ok"
+exit 0

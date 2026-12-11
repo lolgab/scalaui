@@ -117,3 +117,4 @@ foreach ($want in "AccessPress(0)", "AccessSetSelection(1,0,2)", "AccessSetText(
     if (-not ($out | Select-String -SimpleMatch -Quiet $want)) { Fail "missing event $want" }
 }
 Write-Host "uia: ok"
+exit 0

@@ -52,3 +52,4 @@ foreach ($b in "default", "d3d12", "d3d11", "vulkan") {
 }
 if ($failed) { exit 1 }
 Write-Host "backends: ok"
+exit 0

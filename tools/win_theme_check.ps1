@@ -42,3 +42,4 @@ foreach ($want in $first, $second) {
 }
 if ($p.ExitCode -ne 0) { Write-Host "theme: FAIL smoke exited with $($p.ExitCode)"; exit 1 }
 Write-Host "theme: ok"
+exit 0
