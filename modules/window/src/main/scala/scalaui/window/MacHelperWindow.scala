@@ -8,8 +8,24 @@ import scala.scalanative.posix.sys.mman
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
 
+/** What MacHelperWindow needs to run the helper: process creation, pipes, poll. Not `ProcessBuilder` and a reader
+  * thread: with scalino 0.0.40 that works under Rosetta but dies with a bus error on real Intel Macs (CI's
+  * macos-15-intel), while this path, which starts no thread of its own, passes on both. */
 @extern private object HelperLibc:
+  def posix_spawn(pid: Ptr[CInt], path: CString, actions: Ptr[Ptr[Byte]], attr: Ptr[Byte], argv: Ptr[CString], envp: Ptr[CString]): CInt = extern
+  def posix_spawn_file_actions_init(actions: Ptr[Ptr[Byte]]): CInt = extern
+  def posix_spawn_file_actions_adddup2(actions: Ptr[Ptr[Byte]], fd: CInt, newfd: CInt): CInt = extern
+  def posix_spawn_file_actions_addclose(actions: Ptr[Ptr[Byte]], fd: CInt): CInt = extern
+  def posix_spawn_file_actions_destroy(actions: Ptr[Ptr[Byte]]): CInt = extern
+  def pipe(fds: Ptr[CInt]): CInt = extern
+  @blocking def read(fd: CInt, buf: Ptr[Byte], n: CSize): CSSize = extern
+  @blocking def write(fd: CInt, buf: Ptr[Byte], n: CSize): CSSize = extern
+  def close(fd: CInt): CInt = extern
+  def fcntl(fd: CInt, cmd: CInt, arg: CInt): CInt = extern
+  @blocking def poll(fds: Ptr[Byte], n: CSize, timeoutMs: CInt): CInt = extern
+  @blocking def waitpid(pid: CInt, status: Ptr[CInt], options: CInt): CInt = extern
   def signal(sig: CInt, handler: Ptr[Byte]): Ptr[Byte] = extern
+  var environ: Ptr[CString] = extern
 
 /** Native dialogs that a window backend serves from outside the process (the Intel Mac helper of Cosmopolitan builds):
   * the `dialogs` module uses it where it has no native binding. */
@@ -31,7 +47,7 @@ private[scalaui] object PlatformDialogs:
   * way, input and window events come back. It also serves the clipboard and the file dialogs. Rendering is the software
   * renderer's.
   */
-final class MacHelperWindow private (helper: Process, title0: String, width0: Int, height0: Int, frameDir: Path)
+final class MacHelperWindow private (pid: Int, toHelper: Int, fromHelper: Int, title0: String, width0: Int, height0: Int, frameDir: Path)
     extends Window:
   import MacHelperWindow.*
 
@@ -72,42 +88,35 @@ final class MacHelperWindow private (helper: Process, title0: String, width0: In
 
   private def helperGone(): Unit = if !closed then { closed = true; pending += Event.CloseRequested }
 
-  private val toHelper = helper.getOutputStream
+  private def writeAll(a: Array[Byte]): Unit =
+    var off = 0
+    while off < a.length do
+      val n = HelperLibc.write(toHelper, a.atUnsafe(off), (a.length - off).toCSize).toInt
+      if n <= 0 then throw new java.io.IOException("the window helper is gone")
+      off += n
 
-  private def writeAll(a: Array[Byte]): Unit = { toHelper.write(a); toHelper.flush() }
+  /** Whether the helper sent something within `timeoutMs` (0: just look, -1: wait). */
+  private def readable(timeoutMs: Int): Boolean =
+    val pfd = stackalloc[Byte](8) // struct pollfd { int fd; short events, revents; }
+    !pfd.asInstanceOf[Ptr[CInt]] = fromHelper
+    !(pfd + 4).asInstanceOf[Ptr[CShort]] = 1.toShort // POLLIN
+    !(pfd + 6).asInstanceOf[Ptr[CShort]] = 0.toShort
+    HelperLibc.poll(pfd, 1.toCSize, timeoutMs) > 0
 
-  // A reader thread turns the helper's stdout into chunks on a queue, so the UI thread can wait for it with a timeout.
-  // An empty chunk means the helper is gone.
-  private val received = new java.util.concurrent.LinkedBlockingQueue[Array[Byte]]()
-  private val reader = new Thread(() => {
-    val in = helper.getInputStream
-    val buf = new Array[Byte](1 << 16)
-    var n = 0
-    while { n = try in.read(buf) catch case _: java.io.IOException => -1; n > 0 } do received.put(java.util.Arrays.copyOf(buf, n))
-    received.put(Array.emptyByteArray)
-  }, "scalaui-mac-helper-reader")
-  reader.setDaemon(true)
-  reader.start()
-
-  /** The next chunk the helper sent within `timeoutMs` (0: just look, -1: wait), if any. */
-  private def nextChunk(timeoutMs: Int): Option[Array[Byte]] =
-    Option(if timeoutMs < 0 then received.take() else received.poll(timeoutMs.toLong, java.util.concurrent.TimeUnit.MILLISECONDS))
-
-  /** Takes in one chunk from the helper; returns how many complete frames it finished (-1: the helper is gone). */
-  private def feed(chunk: Array[Byte]): Int =
-    if chunk.isEmpty then { helperGone(); -1 }
-    else { rbuf.write(chunk, 0, chunk.length); parseFrames() }
+  private val readBuf = new Array[Byte](1 << 16)
 
   /** Reads what the helper sent: everything available, or (`block`) at least one complete frame. */
   private def pump(block: Boolean): Unit =
     var wantFrame = block
     var continue = true
     while continue && !closed do
-      nextChunk(if wantFrame then -1 else 0) match
-        case Some(chunk) =>
-          val frames = feed(chunk)
-          if frames < 0 then continue = false else if frames > 0 then wantFrame = false
-        case None => continue = false
+      if readable(if wantFrame then -1 else 0) then
+        val n = HelperLibc.read(fromHelper, readBuf.atUnsafe(0), readBuf.length.toCSize).toInt
+        if n <= 0 then { helperGone(); continue = false }
+        else
+          rbuf.write(readBuf, 0, n)
+          if parseFrames() > 0 then wantFrame = false
+      else continue = false
 
   /** Decodes the complete frames received so far; returns how many. */
   private def parseFrames(): Int =
@@ -184,7 +193,7 @@ final class MacHelperWindow private (helper: Process, title0: String, width0: In
   override def position: (Int, Int) = pos
 
   override def waitEvents(timeoutMs: Int): Seq[Event] =
-    if pending.isEmpty && !closed then nextChunk(timeoutMs).foreach(feed)
+    if pending.isEmpty && !closed then readable(timeoutMs)
     pollEvents()
 
   def pollEvents(): Seq[Event] =
@@ -258,8 +267,8 @@ final class MacHelperWindow private (helper: Process, title0: String, width0: In
     if !closed then
       Msg(C_CLOSE).send()
       closed = true
-      try toHelper.close() catch case _: java.io.IOException => ()
-      helper.waitFor()
+      HelperLibc.close(toHelper); HelperLibc.close(fromHelper)
+      HelperLibc.waitpid(pid, null, 0)
       unshare()
       if PlatformDialogs.backend.contains(dialogs) then PlatformDialogs.backend = None
       if PlatformClipboard.backend.contains(clipboard) then PlatformClipboard.backend = None
@@ -379,13 +388,33 @@ object MacHelperWindow:
       Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     path
 
+  /** Starts `path` with pipes for its stdin and stdout (stderr is shared); returns its pid and our ends of the pipes. */
+  private def spawn(path: String): (Int, Int, Int) = Zone {
+    HelperLibc.signal(13, 1L.toPtr[Byte]) // SIGPIPE: SIG_IGN, so a helper that is gone shows up as a failed write
+    val in = stackalloc[CInt](2); val out = stackalloc[CInt](2)
+    if HelperLibc.pipe(in) != 0 || HelperLibc.pipe(out) != 0 then throw new RuntimeException("pipe failed")
+    // our ends are not inherited by the helper (FD_CLOEXEC), its ends become its stdin and stdout
+    HelperLibc.fcntl(in(1), 2, 1); HelperLibc.fcntl(out(0), 2, 1) // F_SETFD, FD_CLOEXEC
+    val actions = stackalloc[Ptr[Byte]](8)
+    HelperLibc.posix_spawn_file_actions_init(actions)
+    HelperLibc.posix_spawn_file_actions_adddup2(actions, in(0), 0)
+    HelperLibc.posix_spawn_file_actions_adddup2(actions, out(1), 1)
+    HelperLibc.posix_spawn_file_actions_addclose(actions, in(0))
+    HelperLibc.posix_spawn_file_actions_addclose(actions, out(1))
+    val argv = stackalloc[CString](2); argv(0) = toCString(path); argv(1) = null
+    val pid = stackalloc[CInt]()
+    val r = HelperLibc.posix_spawn(pid, argv(0), actions, null, argv, HelperLibc.environ)
+    HelperLibc.posix_spawn_file_actions_destroy(actions)
+    HelperLibc.close(in(0)); HelperLibc.close(out(1))
+    if r != 0 then { HelperLibc.close(in(1)); HelperLibc.close(out(0)); throw new RuntimeException(s"cannot start $path (error $r)") }
+    (!pid, in(1), out(0))
+  }
+
   def apply(title: String, width: Int, height: Int): MacHelperWindow =
     val helper = helperPath(title)
-    HelperLibc.signal(13, 1L.toPtr[Byte]) // SIGPIPE: SIG_IGN, so a helper that is gone shows up as a failed write
-    // the helper's stdin and stdout are the wire; it shares our stderr
-    val process = new ProcessBuilder(helper.toString).redirectError(ProcessBuilder.Redirect.INHERIT).start()
+    val (pid, toHelper, fromHelper) = spawn(helper.toString)
     // the shared frame files are created next to the helper (only the user can write there), and removed at once
-    val win = new MacHelperWindow(process, title, width, height, helper.getParent)
+    val win = new MacHelperWindow(pid, toHelper, fromHelper, title, width, height, helper.getParent)
     win.start()
     PlatformClipboard.backend = Some(win.clipboard)
     PlatformDialogs.backend = Some(win.dialogs)
