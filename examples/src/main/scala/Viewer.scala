@@ -13,31 +13,30 @@ def viewerDemo(initial: Option[String]): Unit =
   var status = "Open an image to begin"
   var zoom = 1.0
   var pan = Vec2.Zero
-  val path = Var(initial.getOrElse(""))
   var pendingImage: Option[Image] = None
 
-  def open(p: String): Unit =
+  def open(p: java.nio.file.Path): Unit =
     try
-      val img = Image.decode(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(p)))
+      val img = Image.decode(java.nio.file.Files.readAllBytes(p))
       size = Size(img.width, img.height); zoom = 1.0; pan = Vec2.Zero
       status = s"${img.width} x ${img.height}"
       pendingImage = Some(img)
     catch case e: Exception => status = s"Failed to open: ${e.getMessage}"
-  initial.foreach(open)
+  initial.map(java.nio.file.Paths.get(_)).foreach(open)
   // Linux has no native dialog: use the in-app picker there
-  val picker = new FileDialog("Open image", sys.env.getOrElse("HOME", "/"), FileDialogMode.OpenFile, Seq("png", "jpg", "jpeg"))
+  val picker = new FileDialog("Open image", java.nio.file.Paths.get(sys.env.getOrElse("HOME", "/")), FileDialogMode.OpenFile, Seq("png", "jpg", "jpeg"))
 
   App.run("scalaui viewer", 1000, 720) { ui =>
     pendingImage.foreach { img => tex = Some(ui.ctx.texture(img)); pendingImage = None }
     ui.topPanel(34) { bar =>
       if bar.button("Open…").clicked then
         if LinktimeInfo.isLinux then picker.show()
-        else Dialogs.openFile("Open image", Seq("png", "jpg", "jpeg")).foreach { p => path.value = p; open(p) }
+        else Dialogs.openFile("Open image", Seq("png", "jpg", "jpeg")).foreach(open)
       if bar.button("Fit").clicked && size.width > 0 then zoom = math.min((ui.availableWidth - 20) / size.width, 600 / size.height)
       if bar.button("100%").clicked then { zoom = 1.0; pan = Vec2.Zero }
       bar.label(status)
     }
-    picker.update(ui).foreach { p => path.value = p; open(p) }
+    picker.update(ui).foreach(open)
     ui.custom(ui.availableWidth - 4, ui.availableHeight - 4) { (canvas, rect, r) =>
       canvas.fillRect(rect, Color.rgb8(40, 40, 44))
       // checkerboard

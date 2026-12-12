@@ -70,7 +70,7 @@ private[window] final class X11Connection(fd: Int):
   def pad4(n: Int): Int = (4 - n % 4) % 4
 
 /** Lets the `clipboard` module reach the X11 selection owner without depending on window internals. */
-object PlatformClipboard:
+private[scalaui] object PlatformClipboard:
   /** Selection access by MIME type: `text/plain` (UTF-8) and `image/png` are used by the clipboard module. */
   trait Backend:
     def get(mime: String): Option[Array[Byte]]
@@ -312,7 +312,7 @@ final class X11Window private[window] (c: X11Connection, w: Int, h: Int) extends
     val paths = text.linesIterator.map(_.trim).filter(_.startsWith("file://")).map(l => try new java.net.URI(l).getPath catch case _: Exception => l.drop(7)).toSeq
     dragHasUris = false; dragPaths = Nil
     clientMessage(dragSource, 0, winId, atomXdndFinished, winId, 1, atomXdndCopy)
-    if paths.nonEmpty then out += Event.FilesDropped(paths, dragPos._1, dragPos._2)
+    if paths.nonEmpty then out += Event.FilesDropped(paths.map(java.nio.file.Paths.get(_)), dragPos._1, dragPos._2)
 
   private def handleSelectionNotify(p: Array[Byte]): Unit =
     val property = c.u32(p, 20)
@@ -646,7 +646,7 @@ final class X11Window private[window] (c: X11Connection, w: Int, h: Int) extends
             val r = reply()
             dragPos = (c.u16(r, 12).toShort / scale, c.u16(r, 14).toShort / scale)
             clientMessage(dragSource, 0, winId, atomXdndStatus, winId, if dragHasUris then 1 else 0, 0, 0, if dragHasUris then atomXdndCopy else 0)
-            if dragHasUris then out += Event.FilesHovered(dragPaths, dragPos._1, dragPos._2)
+            if dragHasUris then out += Event.FilesHovered(dragPaths.map(java.nio.file.Paths.get(_)), dragPos._1, dragPos._2)
           else if typ == atomXdndLeave then { dragHasUris = false; out += Event.FilesHoverCancelled }
           else if typ == atomXdndDrop then
             if dragHasUris then

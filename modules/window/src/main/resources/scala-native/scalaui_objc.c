@@ -1,12 +1,48 @@
+#if defined(__APPLE__) || defined(__COSMOPOLITAN__)
+// Scala Native cannot pass or return structs by value, so the few Objective-C calls that do are
+// wrapped here with pointer-based signatures. Only system headers; no third-party code.
+//
+// A Cosmopolitan libc build (scalino's `--native-target-triple cosmo`) compiles this file too: there it runs on Apple
+// silicon Macs, with the Objective-C runtime loaded by cosmo_dlopen (stubs in scalaui_cosmo.c) and these declarations
+// in place of the SDK's headers. Its methods that AppKit calls go through trampolines that restore Cosmopolitan's
+// thread pointer (x28), which macOS code may use as an ordinary register (SV_IMP below).
 #ifdef __APPLE__
 // Autolink libobjc (LC_LINKER_OPTION, honoured by Apple's ld and by ld64.lld, so cross links too). The shim is compiled
 // into every binary that has `window` on its classpath, even when no Scala code is reachable to bring in @link("objc");
 // `#pragma comment(lib)` is not implemented for Mach-O by clang. libobjc is part of every macOS install.
 __asm__(".linker_option \"-lobjc\"");
-// Scala Native cannot pass or return structs by value, so the few Objective-C calls that do are
-// wrapped here with pointer-based signatures. Only system headers; no third-party code.
 #include <objc/message.h>
 #include <objc/runtime.h>
+#include <dlfcn.h>
+#define SV_DLOPEN(path) dlopen(path, 1 /* RTLD_LAZY */)
+#define SV_DLSYM(name) dlsym(RTLD_DEFAULT, name)
+#else
+#include <stddef.h>
+#include <stdint.h>
+#include <dlfcn.h>
+typedef struct objc_object *id;
+typedef struct objc_class *Class;
+typedef struct objc_selector *SEL;
+typedef struct objc_object Protocol;
+typedef struct objc_ivar *Ivar;
+typedef void (*IMP)(void);
+struct objc_super { id receiver; Class super_class; };
+// defined in scalaui_cosmo.c (stubs jumping to libobjc)
+Class objc_getClass(const char *name);
+SEL sel_registerName(const char *name);
+void objc_msgSend(void);
+void objc_msgSendSuper(void);
+Class objc_allocateClassPair(Class superclass, const char *name, size_t extraBytes);
+void objc_registerClassPair(Class cls);
+Protocol *objc_getProtocol(const char *name);
+signed char class_addMethod(Class cls, SEL name, IMP imp, const char *types);
+signed char class_addIvar(Class cls, const char *name, size_t size, uint8_t alignment, const char *types);
+signed char class_addProtocol(Class cls, Protocol *protocol);
+Ivar class_getInstanceVariable(Class cls, const char *name);
+ptrdiff_t ivar_getOffset(Ivar v);
+#define SV_DLOPEN(path) cosmo_dlopen(path, RTLD_LAZY)
+#define SV_DLSYM(name) cosmo_dlsym((void *)-2 /* macOS's RTLD_DEFAULT */, name)
+#endif
 
 // CoreGraphics' geometry types, declared here so the shim needs only the Objective-C runtime headers (no SDK
 // frameworks: they are dlopen'ed at run time). Same layout as CGFloat == double on every 64-bit Apple target.
@@ -18,7 +54,7 @@ static inline CGSize CGSizeMake(double w, double h) { CGSize s = { w, h }; retur
 static inline CGRect CGRectMake(double x, double y, double w, double h) { CGRect r = { { x, y }, { w, h } }; return r; }
 
 CGRect scalaui_call_ret_rect(id self, SEL sel) {
-#if defined(__x86_64__)
+#if defined(__x86_64__) && defined(__APPLE__)
     CGRect r;
     ((void (*)(CGRect *, id, SEL))objc_msgSend_stret)(&r, self, sel);
     return r;
@@ -92,7 +128,30 @@ void scalaui_get_bytes(id self, SEL sel, void *bytes, unsigned long bytesPerRow,
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
-#include <dlfcn.h>
+
+// Methods (and the Apple Event handler) that macOS calls.
+#define SV_CALLBACKS(X) \
+    X(sv_yes) X(sv_no) X(sv_noop1) X(sv_insert_text) X(sv_set_marked) X(sv_unmark) X(sv_has_marked) X(sv_marked_range) \
+    X(sv_selected_range) X(sv_substring) X(sv_valid_attrs) X(sv_first_rect) X(sv_char_index) X(sv_do_command) \
+    X(sv_drag_entered) X(sv_drag_updated) X(sv_drag_exited) X(sv_drag_perform) X(sv_reset_cursor_rects) \
+    X(sv_backing_changed) X(sv_access_children) X(sv_access_role) X(sv_menu_action) X(sv_quit_action) \
+    X(sv_set_frame_size) X(sv_dealloc) X(sa_press) X(sa_nchars) X(sa_selected_range) X(sa_visible_range) \
+    X(sa_selected_text) X(sa_string_for_range) X(sa_range_for_index) X(sa_line_for_index) X(sa_range_for_line) \
+    X(sa_set_selected_range) X(sa_handle_get_url)
+#if defined(__COSMOPOLITAN__) && defined(__aarch64__)
+// Cosmopolitan code keeps its thread pointer in x28 (compiled with -ffixed-x28); macOS code treats x28 as an ordinary
+// callee-saved register, so a method AppKit calls may start with anything in it. SV_IMP(f) is a trampoline that loads
+// the main thread's value (AppKit calls these on the main thread), calls f with the arguments untouched (no stack
+// arguments among these methods) and puts macOS's x28 back.
+void *scalaui_cosmo_tls = NULL;
+#define SV_SAVE_TLS() __asm__ volatile("mov %0, x28" : "=r"(scalaui_cosmo_tls))
+#define SV_IMP(f) f##_cosmo
+#define SV_DECLARE(f) static void f##_cosmo(void);
+SV_CALLBACKS(SV_DECLARE)
+#else
+#define SV_SAVE_TLS() ((void)0)
+#define SV_IMP(f) f
+#endif
 
 enum { SV_TEXT = 1, SV_COMPOSE = 2, SV_DROP = 3, SV_HOVER = 4, SV_HOVER_END = 5, SV_SCALE = 6, SV_ACCESS_PRESS = 7, SV_MENU = 8, SV_QUIT = 9, SV_ACCESS_SELECT = 10 };
 
@@ -265,7 +324,7 @@ static void sv_backing_changed(id self, SEL _cmd) {
 }
 // called after every size change, including each step of an interactive resize (which blocks the event loop)
 static void (*sv_resize_cb)(void) = NULL;
-void scalaui_set_resize_callback(void (*cb)(void)) { sv_resize_cb = cb; }
+void scalaui_set_resize_callback(void (*cb)(void)) { SV_SAVE_TLS(); sv_resize_cb = cb; }
 static void sv_set_frame_size(id self, SEL _cmd, CGSize size) {
     struct objc_super sup = { self, objc_getClass("NSView") };
     ((void (*)(struct objc_super *, SEL, CGSize))objc_msgSendSuper)(&sup, _cmd, size);
@@ -349,22 +408,23 @@ static signed char sa_press(id self, SEL _cmd) {
 static Class sa_class(void) {
     static Class cls = NULL;
     if (cls) return cls;
+    SV_SAVE_TLS();
     cls = objc_allocateClassPair(objc_getClass("NSAccessibilityElement"), "ScaluiAccessElement", 0);
     class_addIvar(cls, "scaluiIndex", sizeof(long), 3, "q");
     class_addIvar(cls, "scaluiView", sizeof(void *), 3, "^v");
     class_addIvar(cls, "scaluiSelLoc", sizeof(long), 3, "q");
     class_addIvar(cls, "scaluiSelLen", sizeof(long), 3, "q");
-    class_addMethod(cls, sel_registerName("accessibilityPerformPress"), (IMP)sa_press, "c@:");
+    class_addMethod(cls, sel_registerName("accessibilityPerformPress"), (IMP)SV_IMP(sa_press), "c@:");
     // text-field protocol (NSAccessibilityStaticText / TextField attributes); harmless on elements that are not text
-    class_addMethod(cls, sel_registerName("accessibilityNumberOfCharacters"), (IMP)sa_nchars, "q@:");
-    class_addMethod(cls, sel_registerName("accessibilitySelectedTextRange"), (IMP)sa_selected_range, "{_NSRange=QQ}@:");
-    class_addMethod(cls, sel_registerName("accessibilityVisibleCharacterRange"), (IMP)sa_visible_range, "{_NSRange=QQ}@:");
-    class_addMethod(cls, sel_registerName("accessibilitySelectedText"), (IMP)sa_selected_text, "@@:");
-    class_addMethod(cls, sel_registerName("accessibilityStringForRange:"), (IMP)sa_string_for_range, "@@:{_NSRange=QQ}");
-    class_addMethod(cls, sel_registerName("accessibilityRangeForIndex:"), (IMP)sa_range_for_index, "{_NSRange=QQ}@:q");
-    class_addMethod(cls, sel_registerName("accessibilityLineForIndex:"), (IMP)sa_line_for_index, "q@:q");
-    class_addMethod(cls, sel_registerName("accessibilityRangeForLine:"), (IMP)sa_range_for_line, "{_NSRange=QQ}@:q");
-    class_addMethod(cls, sel_registerName("setAccessibilitySelectedTextRange:"), (IMP)sa_set_selected_range, "v@:{_NSRange=QQ}");
+    class_addMethod(cls, sel_registerName("accessibilityNumberOfCharacters"), (IMP)SV_IMP(sa_nchars), "q@:");
+    class_addMethod(cls, sel_registerName("accessibilitySelectedTextRange"), (IMP)SV_IMP(sa_selected_range), "{_NSRange=QQ}@:");
+    class_addMethod(cls, sel_registerName("accessibilityVisibleCharacterRange"), (IMP)SV_IMP(sa_visible_range), "{_NSRange=QQ}@:");
+    class_addMethod(cls, sel_registerName("accessibilitySelectedText"), (IMP)SV_IMP(sa_selected_text), "@@:");
+    class_addMethod(cls, sel_registerName("accessibilityStringForRange:"), (IMP)SV_IMP(sa_string_for_range), "@@:{_NSRange=QQ}");
+    class_addMethod(cls, sel_registerName("accessibilityRangeForIndex:"), (IMP)SV_IMP(sa_range_for_index), "{_NSRange=QQ}@:q");
+    class_addMethod(cls, sel_registerName("accessibilityLineForIndex:"), (IMP)SV_IMP(sa_line_for_index), "q@:q");
+    class_addMethod(cls, sel_registerName("accessibilityRangeForLine:"), (IMP)SV_IMP(sa_range_for_line), "{_NSRange=QQ}@:q");
+    class_addMethod(cls, sel_registerName("setAccessibilitySelectedTextRange:"), (IMP)SV_IMP(sa_set_selected_range), "v@:{_NSRange=QQ}");
     objc_registerClassPair(cls);
     sa_index_offset = ivar_getOffset(class_getInstanceVariable(cls, "scaluiIndex"));
     sa_view_offset = ivar_getOffset(class_getInstanceVariable(cls, "scaluiView"));
@@ -419,7 +479,7 @@ void scalaui_view_set_access(id self, int n, const char **roles, const char **la
         // elements must not call back into a view that outlives them; they only hold an unretained pointer, and we drop them here
         ((void (*)(id, SEL))objc_msgSend)(old, sel_registerName("release"));
     }
-    void (*post)(id, id) = (void (*)(id, id))dlsym(RTLD_DEFAULT, "NSAccessibilityPostNotification");
+    void (*post)(id, id) = (void (*)(id, id))SV_DLSYM("NSAccessibilityPostNotification");
     if (post) post(self, sv_nsstring("AXLayoutChanged"));
 }
 
@@ -450,16 +510,17 @@ void scalaui_view_post_text(id self, int index, int kind) {
     unsigned long count = ((unsigned long (*)(id, SEL))objc_msgSend)(st->access, sel_registerName("count"));
     if (index < 0 || (unsigned long)index >= count) return;
     id e = ((id (*)(id, SEL, unsigned long))objc_msgSend)(st->access, sel_registerName("objectAtIndex:"), (unsigned long)index);
-    void (*post)(id, id) = (void (*)(id, id))dlsym(RTLD_DEFAULT, "NSAccessibilityPostNotification");
+    void (*post)(id, id) = (void (*)(id, id))SV_DLSYM("NSAccessibilityPostNotification");
     if (post) post(e, sv_nsstring(kind == 0 ? "AXValueChanged" : "AXSelectedTextChanged"));
 }
 
 static Class sv_class(void) {
     static Class cls = NULL;
     if (cls) return cls;
+    SV_SAVE_TLS();
     cls = objc_allocateClassPair(objc_getClass("NSView"), "ScaluiView", 0);
     class_addIvar(cls, "scaluiState", sizeof(void *), 3, "^v");
-    #define M(name, imp, types) class_addMethod(cls, sel_registerName(name), (IMP)(imp), types)
+    #define M(name, imp, types) class_addMethod(cls, sel_registerName(name), (IMP)SV_IMP(imp), types)
     M("acceptsFirstResponder", sv_yes, "c@:");
     M("performKeyEquivalent:", sv_no, "c@:@");
     M("keyDown:", sv_noop1, "v@:@"); M("keyUp:", sv_noop1, "v@:@"); M("flagsChanged:", sv_noop1, "v@:@");
@@ -596,9 +657,23 @@ void scalaui_install_url_handler(void) {
     static int installed = 0;
     if (installed) return;
     installed = 1;
-    dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", 1 /* RTLD_LAZY */); // makes AE symbols visible below
-    ae_install_event_handler = (OSErr (*)(AEEventClass, AEEventID, AEEventHandlerProcPtr, SRefCon, unsigned char))dlsym(RTLD_DEFAULT, "AEInstallEventHandler");
-    ae_get_param_ptr = (OSErr (*)(const AppleEvent *, AEKeyword, DescType, DescType *, void *, AESize, AESize *))dlsym(RTLD_DEFAULT, "AEGetParamPtr");
-    if (ae_install_event_handler) ae_install_event_handler(kInternetEventClass, kAEGetURL, sa_handle_get_url, 0, 0);
+    SV_SAVE_TLS();
+    SV_DLOPEN("/System/Library/Frameworks/CoreServices.framework/CoreServices"); // makes AE symbols visible below
+    ae_install_event_handler = (OSErr (*)(AEEventClass, AEEventID, AEEventHandlerProcPtr, SRefCon, unsigned char))SV_DLSYM("AEInstallEventHandler");
+    ae_get_param_ptr = (OSErr (*)(const AppleEvent *, AEKeyword, DescType, DescType *, void *, AESize, AESize *))SV_DLSYM("AEGetParamPtr");
+    if (ae_install_event_handler) ae_install_event_handler(kInternetEventClass, kAEGetURL, (AEEventHandlerProcPtr)SV_IMP(sa_handle_get_url), 0, 0);
 }
-#endif // __APPLE__
+#if defined(__COSMOPOLITAN__) && defined(__aarch64__)
+// the trampolines (see SV_IMP); `_keep` makes sure each target is emitted under its own name for the `bl`
+#define SV_TRAMPOLINE(f) \
+    __attribute__((used)) static void *const f##_keep = (void *)f; \
+    __attribute__((naked)) static void f##_cosmo(void) { \
+        __asm__ volatile( \
+            "stp x29, x30, [sp, #-32]!\n\tmov x29, sp\n\tstr x28, [sp, #16]\n\t" \
+            "adrp x28, scalaui_cosmo_tls\n\tldr x28, [x28, :lo12:scalaui_cosmo_tls]\n\t" \
+            "bl " #f "\n\t" \
+            "ldr x28, [sp, #16]\n\tldp x29, x30, [sp], #32\n\tret"); \
+    }
+SV_CALLBACKS(SV_TRAMPOLINE)
+#endif
+#endif // __APPLE__ || __COSMOPOLITAN__

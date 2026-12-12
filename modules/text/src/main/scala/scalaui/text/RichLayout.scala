@@ -8,7 +8,7 @@ import scalaui.unicode.Bidi
 
 /** Per-run character style. `shaper` carries the font (and its fallbacks); `size` is in pixels. */
 final case class TextStyle(shaper: Shaper, size: Double, color: Color = Color.Black, underline: Boolean = false,
-    strikethrough: Boolean = false, background: Option[Color] = None, letterSpacing: Double = 0.0, baselineShift: Double = 0.0,
+    strikethrough: Boolean = false, background: Color = Color.Transparent, letterSpacing: Double = 0.0, baselineShift: Double = 0.0,
     features: Seq[FontFeature] = Nil, language: Option[String] = None)
 
 final case class Span(text: String, style: TextStyle)
@@ -29,7 +29,7 @@ final class RichLayout(val text: String, val lines: Vector[RichLine], val width:
   def selectionRects(from: Int, to: Int): Vector[Rect] = Carets.selectionRects(lines, from, to)
 
 object RichLayout:
-  def layout(spans: Seq[Span], maxWidth: Option[Double] = None, align: Align = Align.Left, lineSpacing: Double = 1.0,
+  def layout(spans: Seq[Span], maxWidth: Double = Double.PositiveInfinity, align: Align = Align.Left, lineSpacing: Double = 1.0,
       direction: Int = Bidi.Auto): RichLayout =
     val text = spans.map(_.text).mkString
     val runs = Vector.newBuilder[Run]
@@ -41,11 +41,11 @@ object RichLayout:
     val runVec = runs.result()
     // runs skip empty spans, so map each run back to its span's style
     val styleOfRun = spans.filter(_.text.nonEmpty).map(_.style).toVector
-    val limit = maxWidth.getOrElse(Double.PositiveInfinity)
+    val limit = maxWidth
     val flow = if runVec.isEmpty then Vector(FlowLine(0, 0, Vector.empty, 0.0, 0.0)) else Flow.flow(text, runVec, limit, direction)
 
     val fallback = spans.headOption.map(_.style)
-    val contentWidth = maxWidth.getOrElse(flow.map(_.width).maxOption.getOrElse(0.0))
+    val contentWidth = (if maxWidth.isInfinite then flow.map(_.width).maxOption.getOrElse(0.0) else maxWidth)
     var top = 0.0
     val out = Vector.newBuilder[RichLine]
     flow.foreach { fl =>

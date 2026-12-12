@@ -2,6 +2,7 @@ package scalaui.gpu
 
 import scalaui.color.Color
 import scalaui.geom.Rect
+import scalaui.window.Os
 
 /** A GPU texture holding premultiplied RGBA8 pixels. */
 trait Texture:
@@ -52,7 +53,7 @@ object GpuBackend:
   /** Creates the best backend for the current OS: Metal on macOS, Vulkan (then Direct3D 12, then Direct3D 11) on Windows and Vulkan on Linux when a driver is present,
     * otherwise software rendering. `SCALAUI_SOFTWARE=1` forces the CPU renderer; `SCALAUI_BACKEND=vulkan|d3d12|d3d11|metal|software`
     * picks one explicitly (Vulkan also works on macOS through MoltenVK). The Direct3D backends are only used when Vulkan is missing
-    * or when asked for: neither has been run on real Windows yet.
+    * or when asked for (both draw correctly on WARP in CI; neither has run on a hardware GPU).
     */
   def create(window: scalaui.window.Window): GpuBackend =
     val b = choose(window)
@@ -60,7 +61,6 @@ object GpuBackend:
     b
 
   private def choose(window: scalaui.window.Window): GpuBackend =
-    import scala.scalanative.meta.LinktimeInfo
     val forced = sys.env.get("SCALAUI_BACKEND").map(_.toLowerCase).filter(_.nonEmpty)
       .orElse(if sys.env.get("SCALAUI_SOFTWARE").exists(v => v.nonEmpty && v != "0") then Some("software") else None)
     def vulkan: Option[GpuBackend] = VulkanBackend.create(Some(window))
@@ -69,8 +69,9 @@ object GpuBackend:
       case Some("vulkan") => vulkan.getOrElse(new SoftwareBackend(window))
       case Some("d3d12") => D3D12Backend.create(window).getOrElse(new SoftwareBackend(window))
       case Some("d3d11") => D3D11Backend.create(window).getOrElse(new SoftwareBackend(window))
-      case Some("metal") => if LinktimeInfo.isMac then new MetalBackend(window) else new SoftwareBackend(window)
+      case Some("metal") => Os.byOs(new MetalBackend(window), new SoftwareBackend(window), new SoftwareBackend(window))
       case _ =>
-        if LinktimeInfo.isMac then new MetalBackend(window)
-        else if LinktimeInfo.isWindows then vulkan.orElse(D3D12Backend.create(window)).orElse(D3D11Backend.create(window)).getOrElse(new SoftwareBackend(window))
-        else vulkan.getOrElse(new SoftwareBackend(window))
+        Os.byOs(
+          new MetalBackend(window),
+          vulkan.orElse(D3D12Backend.create(window)).orElse(D3D11Backend.create(window)).getOrElse(new SoftwareBackend(window)),
+          vulkan.getOrElse(new SoftwareBackend(window)))

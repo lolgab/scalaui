@@ -21,7 +21,7 @@ class RichSuite extends scalaui.testkit.LoggedSuite:
   test("wraps across span boundaries and keeps indices contiguous") {
     val spans = Seq(Span("alpha beta ", st(reg)), Span("gamma delta ", st(bold)), Span("epsilon", st(reg)))
     val one = RichLayout.layout(spans)
-    val l = RichLayout.layout(spans, Some(one.width / 2))
+    val l = RichLayout.layout(spans, (one.width / 2))
     assert(l.lines.size >= 2)
     l.lines.sliding(2).foreach { case Vector(a, b) => assertEquals(a.end, b.start); case _ => () }
     assertEquals(l.lines.last.end, l.text.length)
@@ -40,7 +40,7 @@ class RichSuite extends scalaui.testkit.LoggedSuite:
       assertEquals(l.indexAt(x + 0.01, top + h / 2), i, s"index $i")
   }
   test("alignment") {
-    val l = RichLayout.layout(Seq(Span("abc", st(reg))), Some(200), Align.Right)
+    val l = RichLayout.layout(Seq(Span("abc", st(reg))), (200), Align.Right)
     assertEqualsDouble(l.lines.head.x + l.lines.head.width, 200, 1e-6)
   }
   test("selection rects span styles on one line") {

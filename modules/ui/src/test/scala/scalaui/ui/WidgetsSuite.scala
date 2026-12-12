@@ -5,14 +5,15 @@ import scalaui.geom.*
 import scalaui.window.*
 
 class WidgetsSuite extends scalaui.testkit.LoggedSuite:
-  private val cols = Seq(Column("Name", 120), Column("Size", 80))
+  private val cols = Seq(Column[Int]("Name", 120)((r, u) => u.label(s"r$r")).sortBy(identity), Column[Int]("Size", 80)((r, u) => u.label(s"${r * 12} KB")))
 
   test("table paints only visible rows and reports clicks as selection") {
     val h = new Harness
-    val st = new TableState(cols)
+    val st = new TableState[Int]
     val asked = scala.collection.mutable.Set.empty[Int]
+    val counting = Seq(Column[Int]("Name", 120)((r, u) => { asked += r; u.label(s"r$r") }), Column[Int]("Size", 80)((r, u) => u.label(s"$r")))
     var rect = Rect.Zero
-    def frame(): Unit = h.frame { ui => rect = ui.table(st, cols, 1000, 120)((r, c, u) => { asked += r; u.label(s"r$r c$c") }).rect }
+    def frame(): Unit = h.frame { ui => rect = ui.table(0 until 1000, counting, st, 120).rect }
     frame()
     assert(asked.size < 20, s"asked for ${asked.size} rows")
     val rowCenter = Point(rect.x0 + 20, rect.y0 + 24 + 24 * 2 + 12) // third row below the header
@@ -21,13 +22,13 @@ class WidgetsSuite extends scalaui.testkit.LoggedSuite:
   }
   test("table sorts by clicking a header and keyboard moves the selection") {
     val h = new Harness
-    val st = new TableState(cols)
+    val st = new TableState[Int]
     var rect = Rect.Zero
-    def frame(): Unit = h.frame { ui => rect = ui.table(st, cols, 10, 200)((_, _, _) => ()).rect }
+    def frame(): Unit = h.frame { ui => rect = ui.table(0 until 10, cols, st, 200).rect }
     frame()
     val head = Point(rect.x0 + 30, rect.y0 + 12)
     h.move(head); frame(); h.press(head); frame(); h.release(head); frame()
-    assertEquals(st.sortColumn, Some(0)); assert(st.ascending)
+    assertEquals(st.sortedBy, Some("Name")); assert(st.ascending)
     h.move(head); frame(); h.press(head); frame(); h.release(head); frame()
     assert(!st.ascending)
     // focus the body, then arrow down twice
@@ -35,16 +36,17 @@ class WidgetsSuite extends scalaui.testkit.LoggedSuite:
     h.move(body); frame(); h.press(body); frame(); h.release(body); frame()
     val first = st.selected
     h.key(Key.Down); frame()
-    assertEquals(st.selected.get, first.get + 1)
+    assertEquals(st.selected.get, first.get - 1, "rows are in descending order: Down goes to the next smaller value")
   }
-  test("TableState.order sorts rows by key and direction") {
-    val st = new TableState(cols)
-    val data = Vector(3, 1, 2)
-    assertEquals(st.order(3)((r, _) => data(r)), Vector(0, 1, 2))
-    st.sortColumn = Some(0)
-    assertEquals(st.order(3)((r, _) => data(r)), Vector(1, 2, 0))
-    st.ascending = false
-    assertEquals(st.order(3)((r, _) => data(r)), Vector(0, 2, 1))
+  test("table orders rows by the sort column's key, in both directions") {
+    val h = new Harness
+    val st = new TableState[Int]
+    val seen = scala.collection.mutable.ArrayBuffer.empty[Int]
+    val col = Column[Int]("Value", 100)((r, _) => seen += r).sortBy(identity)
+    def frame(): Unit = { seen.clear(); h.frame(ui => ui.table(Vector(3, 1, 2), Seq(col), st, 200)) }
+    frame(); assertEquals(seen.toSeq, Seq(3, 1, 2))
+    st.sortedBy = Some("Value"); frame(); assertEquals(seen.toSeq, Seq(1, 2, 3))
+    st.ascending = false; frame(); assertEquals(seen.toSeq, Seq(3, 2, 1))
   }
   test("tree nodes expand on arrow click and run children only while open") {
     val h = new Harness

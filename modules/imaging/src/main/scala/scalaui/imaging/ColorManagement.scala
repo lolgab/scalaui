@@ -34,6 +34,7 @@ object ColorManagement:
   /** Converts an image to sRGB using its embedded ICC profile (PNG iCCP, JPEG APP2, WebP ICCP); unchanged if there is none or it is not RGB. */
   def toSrgb(encoded: Array[Byte]): Image =
     val img = Image.decode(encoded)
-    Image.iccProfile(encoded).flatMap(b => scala.util.Try(Profile.parse(b)).toOption).filter(_.colorSpace == "RGB ") match
+    def parse(b: Array[Byte]): Option[Profile] = try Some(Profile.parse(b)) catch case _: Exception => None
+    Image.iccProfile(encoded).flatMap(parse).filter(_.colorSpace == "RGB ") match
       case Some(p) if p.canInput() => convert(img, p, Profile.sRGB)
       case _ => img

@@ -51,6 +51,12 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
+      # setup-sbt unzips the sbt download with `unzip`, which the Windows image lacks; it only works when its cache hits
+      # (never on a tag or the first PR run)
+      - name: unzip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install unzip -y --no-progress
       - uses: sbt/setup-sbt@v1
       - name: System packages (Linux)
         if: runner.os == 'Linux'
@@ -59,8 +65,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) { choco install llvm -y --no-progress }
+          # the image's LLVM can be older than its MSVC standard library accepts (MSVC 14.52 wants Clang 22: STL1000)
+          choco upgrade llvm -y --no-progress
           "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+          clang --version
       - name: Link examples (release)
         env:
           SCALAUI_RELEASE: "1"
@@ -72,8 +80,9 @@ jobs:
           os="${{ runner.os }}-${{ runner.arch }}"
           if [ -f "$d/scalaui-examples.exe" ]; then cp "$d/scalaui-examples.exe" "dist/scalaui-examples-$os.exe"
           else cp "$d/scalaui-examples" "dist/scalaui-examples-$os"; fi
+      # Only attaches files: every matrix job runs this step, and generated notes would be appended once per job.
+      # Release notes are written by hand (gh release edit <tag> --notes-file ...).
       - name: Attach to GitHub release
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
-          generate_release_notes: true

@@ -6,6 +6,19 @@ import scala.math.pow
 final case class Color(r: Float, g: Float, b: Float, a: Float = 1f):
   def withAlpha(alpha: Float): Color = copy(a = alpha)
   def premultiplied: PremulColor = PremulColor(r * a, g * a, b * a, a)
+  /** This color moved towards `other` by `t` in 0..1 (straight RGBA interpolation). */
+  def mix(other: Color, t: Double): Color =
+    val k = t.toFloat.max(0f).min(1f)
+    Color(r + (other.r - r) * k, g + (other.g - g) * k, b + (other.b - b) * k, a + (other.a - a) * k)
+  /** `(hue 0..360, saturation 0..1, value 0..1)`. */
+  def hsv: (Float, Float, Float) =
+    val mx = math.max(r, math.max(g, b)); val mn = math.min(r, math.min(g, b)); val d = mx - mn
+    val h =
+      if d == 0 then 0f
+      else if mx == r then 60f * (((g - b) / d + 6f) % 6f)
+      else if mx == g then 60f * ((b - r) / d + 2f)
+      else 60f * ((r - g) / d + 4f)
+    (h, if mx == 0 then 0f else d / mx, mx)
   /** Packed 0xAARRGGBB, non-premultiplied. */
   def toArgb: Int =
     def c(v: Float) = (v.max(0f).min(1f) * 255f + 0.5f).toInt
@@ -28,20 +41,11 @@ object Color:
       case 8 => Some(h)
       case _ => None
     full.flatMap { f =>
-      scala.util.Try(f.grouped(2).map(Integer.parseInt(_, 16)).toSeq).toOption.map { v =>
-        rgb8(v(0), v(1), v(2), v(3))
-      }
+      try
+        val v = f.grouped(2).map(Integer.parseInt(_, 16)).toSeq
+        Some(rgb8(v(0), v(1), v(2), v(3)))
+      catch case _: NumberFormatException => None
     }
-
-  /** `(hue 0..360, saturation 0..1, value 0..1)`. */
-  def toHsv(c: Color): (Float, Float, Float) =
-    val mx = math.max(c.r, math.max(c.g, c.b)); val mn = math.min(c.r, math.min(c.g, c.b)); val d = mx - mn
-    val h =
-      if d == 0 then 0f
-      else if mx == c.r then 60f * (((c.g - c.b) / d + 6f) % 6f)
-      else if mx == c.g then 60f * ((c.b - c.r) / d + 2f)
-      else 60f * ((c.r - c.g) / d + 4f)
-    (h, if mx == 0 then 0f else d / mx, mx)
 
   def fromHsv(h: Float, s: Float, v: Float, a: Float = 1f): Color =
     val hh = ((h % 360f) + 360f) % 360f / 60f

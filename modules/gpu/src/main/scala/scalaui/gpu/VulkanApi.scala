@@ -2,7 +2,7 @@ package scalaui.gpu
 
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
-import scalaui.window.DynLib
+import scalaui.window.{DynLib, Os}
 
 /** The Vulkan entry points the backend uses, resolved at run time from the system loader (no link-time dependency,
   * so binaries start on machines without Vulkan). Handles and 32-bit integers are all passed as `Long`, which matches
@@ -14,14 +14,14 @@ private[gpu] final class VulkanApi private (lib: Ptr[Byte]):
   private val getInstanceProcAddr =
     CFuncPtr.fromPtr[CFuncPtr2[Long, CString, Ptr[Byte]]](DynLib.symbol(lib, "vkGetInstanceProcAddr"))
 
-  private def global(name: String): Ptr[Byte] = Zone(getInstanceProcAddr(0L, toCString(name)))
+  private def global(name: String): Ptr[Byte] = DynLib.foreign(Zone(getInstanceProcAddr(0L, toCString(name))))
 
   val createInstance = CFuncPtr.fromPtr[CFuncPtr3[Ptr[Byte], Ptr[Byte], Ptr[Byte], CInt]](global("vkCreateInstance"))
 
   private var instance = 0L
   private var device = 0L
   private def inst(name: String): Ptr[Byte] =
-    val p = Zone(getInstanceProcAddr(instance, toCString(name)))
+    val p = DynLib.foreign(Zone(getInstanceProcAddr(instance, toCString(name))))
     if p == null then throw new RuntimeException(s"Vulkan function $name not available")
     p
 
@@ -95,7 +95,7 @@ private[gpu] final class VulkanApi private (lib: Ptr[Byte]):
   def loadDevice(d: Long): Unit =
     device = d
     def f(name: String): Ptr[Byte] =
-      val p = Zone(getDeviceProcAddr(d, toCString(name)))
+      val p = DynLib.foreign(Zone(getDeviceProcAddr(d, toCString(name))))
       if p == null then throw new RuntimeException(s"Vulkan function $name not available")
       p
     getDeviceQueue = CFuncPtr.fromPtr(f("vkGetDeviceQueue"))
@@ -152,7 +152,7 @@ private[gpu] object VulkanApi:
   def open(): Option[VulkanApi] =
     import scala.scalanative.meta.LinktimeInfo
     val candidates =
-      if LinktimeInfo.isWindows then Seq("vulkan-1.dll")
-      else if LinktimeInfo.isMac then Seq("libvulkan.1.dylib", "/opt/homebrew/lib/libvulkan.1.dylib", "/usr/local/lib/libvulkan.1.dylib", "libMoltenVK.dylib", "/opt/homebrew/lib/libMoltenVK.dylib")
+      if Os.runsOnWindows then Seq("vulkan-1.dll")
+      else if Os.runsOnMac then Seq("libvulkan.1.dylib", "/opt/homebrew/lib/libvulkan.1.dylib", "/usr/local/lib/libvulkan.1.dylib", "libMoltenVK.dylib", "/opt/homebrew/lib/libMoltenVK.dylib")
       else Seq("libvulkan.so.1", "libvulkan.so")
     candidates.iterator.map(DynLib.open).find(_ != null).map(new VulkanApi(_))

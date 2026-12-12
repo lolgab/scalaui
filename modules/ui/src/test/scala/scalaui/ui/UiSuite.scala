@@ -108,13 +108,13 @@ class UiSuite extends scalaui.testkit.LoggedSuite:
     val h = new Harness; val sel = Var(0)
     val opts = Seq("A", "B", "C")
     var rect = Rect.Zero
-    h.frame { ui => rect = ui.comboBox(sel, opts).rect }
-    h.click(rect)(_.comboBox(sel, opts))
+    h.frame { ui => rect = ui.comboBox(sel, opts.indices, show = opts).rect }
+    h.click(rect)(_.comboBox(sel, opts.indices, show = opts))
     assert(h.ctx.popupOwner != 0)
     val item = Point(rect.x0 + 20, rect.y1 + 2 + 2 + 24 * 1 + 12) // second row
-    h.move(item); h.frame(_.comboBox(sel, opts))
-    h.press(item); h.frame(_.comboBox(sel, opts))
-    h.release(item); h.frame(_.comboBox(sel, opts))
+    h.move(item); h.frame(_.comboBox(sel, opts.indices, show = opts))
+    h.press(item); h.frame(_.comboBox(sel, opts.indices, show = opts))
+    h.release(item); h.frame(_.comboBox(sel, opts.indices, show = opts))
     assertEquals(sel.value, 1)
     assertEquals(h.ctx.popupOwner, 0L)
   }
@@ -133,7 +133,7 @@ class UiSuite extends scalaui.testkit.LoggedSuite:
   }
   test("scroll area clips and scrolls with wheel") {
     val h = new Harness
-    def body(ui: Ui): Unit = ui.scrollArea(60, Some(200)) { s => (1 to 20).foreach(i => s.label(s"row $i")) }
+    def body(ui: Ui): Unit = ui.scrollArea(60, 200) { s => (1 to 20).foreach(i => s.label(s"row $i")) }
     h.frame(body); h.frame(body) // second frame knows content height
     h.move(Point(50, 30)); h.frame(body)
     h.ctx.input.handle(Event.Scroll(0, -40)); h.frame(body)

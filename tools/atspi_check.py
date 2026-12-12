@@ -23,18 +23,34 @@ for _ in range(50):
     time.sleep(0.2)
 assert app, "scalaui application not found on the accessibility bus"
 print("app:", app.get_name(), "role:", app.get_role_name())
-nodes = walk(app)
+def find_button(nodes):
+    return next((n for _, n in nodes if n.get_role() == Atspi.Role.PUSH_BUTTON and n.get_name() == "Click me"), None)
+# the app publishes its tree once its first frames are laid out: wait for it, as a screen reader's cache would
+button = None
+for attempt in range(10):
+    nodes = walk(app)
+    button = find_button(nodes)
+    if button: break
+    time.sleep(1)
+if not button:
+    # libatspi's cache follows the app's children-changed signals: a tree that only appears after clearing it means
+    # the signals left it stale (which Orca would also see)
+    app.clear_cache()
+    nodes = walk(app)
+    stale = find_button(nodes) is not None
+    for d, n in nodes[:16]:
+        print("  " * d, n.get_role_name(), repr(n.get_name()))
+    assert not stale, "button 'Click me' only appears after clearing libatspi's cache: children-changed signals left it stale"
 for d, n in nodes[:14]:
     print("  " * d, n.get_role_name(), repr(n.get_name()))
-button = next((n for _, n in nodes if n.get_role_name() == "push button" and n.get_name() == "Click me"), None)
 assert button, "button 'Click me' missing"
 ext = button.get_component_iface().get_extents(Atspi.CoordType.WINDOW)
 print("button extents:", ext.x, ext.y, ext.width, ext.height)
 assert ext.width > 20 and ext.height > 10
 assert button.get_state_set().contains(Atspi.StateType.ENABLED)
-checks = [n for _, n in nodes if n.get_role_name() == "check box"]
+checks = [n for _, n in nodes if n.get_role() == Atspi.Role.CHECK_BOX]
 assert checks and checks[0].get_state_set().contains(Atspi.StateType.CHECKED), "checkbox state"
-entry = next((n for _, n in nodes if n.get_role_name() == "entry"), None)
+entry = next((n for _, n in nodes if n.get_role() in (Atspi.Role.ENTRY, Atspi.Role.TEXT)), None)
 assert entry, "text entry missing"
 got = Atspi.Text.get_text(entry, 0, -1)
 print("entry text:", repr(got), "chars:", Atspi.Text.get_character_count(entry))
@@ -103,7 +119,7 @@ assert action.get_n_actions() == 1
 assert action.do_action(0), "DoAction failed"
 time.sleep(1.5)
 nodes = walk(app)
-labels = [n.get_name() for _, n in nodes if n.get_role_name() == "label"]
+labels = [n.get_name() for _, n in nodes if n.get_role() == Atspi.Role.LABEL]
 print("labels after press:", [l for l in labels if "clicked" in l])
 assert any("clicked 1 times" in l for l in labels), "press did not reach the app"
 print("ATSPI OK")

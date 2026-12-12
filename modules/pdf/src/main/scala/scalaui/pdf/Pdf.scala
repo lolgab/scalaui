@@ -52,7 +52,7 @@ final class PdfPage private[pdf] (width: Double, height: Double, doc: PdfDocumen
     extends PdfCanvas(doc, width, height, Affine(1, 0, 0, -1, 0, height), Rect(0, 0, width, height)):
   private[pdf] val annots = mutable.ArrayBuffer.empty[Annotation]
   /** A clickable area opening `uri`. */
-  def link(area: Rect, uri: String, altText: Option[String] = None): Unit = annots += Annotation.Uri(area, uri, altText)
+  def link(area: Rect, uri: String, altText: String = ""): Unit = annots += Annotation.Uri(area, uri, Option(altText).filter(_.nonEmpty))
   /** A clickable area jumping to a place in this document. */
   def linkToPage(area: Rect, dest: PdfDestination): Unit = annots += Annotation.GoTo(area, dest)
 

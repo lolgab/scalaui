@@ -20,8 +20,8 @@ object RichLinks:
 extension (ui: Ui)
 
   /** A link span: `text` styled like [[Ui.span]] but underlined in the accent color, reporting `target` when activated. */
-  def link(text: String, target: String, bold: Boolean = false, italic: Boolean = false, monospace: Boolean = false): RichLink =
-    val base = ui.span(text, bold, italic, monospace, color = Some(ui.style.accentBright), underline = true)
+  def link(text: String, target: String, bold: Boolean = false, italic: Boolean = false): RichLink =
+    val base = ui.span(text, bold, italic, color = ui.style.accentBright, underline = true)
     RichLink(base, target)
 
   /** Multi-style text containing [[link]]s. Links wrap across lines like other text, show a pointer cursor and brighter color on
@@ -30,7 +30,7 @@ extension (ui: Ui)
     */
   def richLinks(parts: Seq[Span | RichLink], align: Align = Align.Left)(onLink: String => Unit = _ => ()): Response =
     val ctx = ui.ctx; val st = ui.style
-    val w = if ui.vertical then Some(ui.availableWidth) else None
+    val w = if ui.vertical then ui.availableWidth else Double.PositiveInfinity
     // character ranges of the links within the concatenated text
     var off = 0
     val ranges = Vector.newBuilder[(Int, Int, RichLink)]
@@ -46,7 +46,7 @@ extension (ui: Ui)
         case s: Span => s
         case l: RichLink =>
           k += 1
-          if k == hot then l.span.copy(style = l.span.style.copy(color = Style.mix(st.accentBright, st.textStrong, 0.35))) else l.span
+          if k == hot then l.span.copy(style = l.span.style.copy(color = st.accentBright.mix(st.textStrong, 0.35))) else l.span
       }, w, align)
     var lay = build(-1)
     val area = ui.allocate(lay.width, lay.height)

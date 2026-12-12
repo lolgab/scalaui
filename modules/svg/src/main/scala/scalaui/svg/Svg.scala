@@ -37,18 +37,18 @@ final class SvgDocument private (val width: Double, val height: Double, private[
   private[svg] val fontCache = mutable.HashMap.empty[String, AnyRef]
 
   /** Renders into a new `w x h` pixmap; the document is fitted with its aspect ratio preserved and centred. */
-  def render(w: Int, h: Int, background: Option[Color] = None): Pixmap =
+  def render(w: Int, h: Int, background: Color = Color.Transparent): Pixmap =
     val pm = new Pixmap(w, h)
-    background.foreach(pm.clear)
+    if background.a > 0 then pm.clear(background)
     val s = math.min(w / width, h / height)
     val base = Affine.translate(Vec2((w - width * s) / 2, (h - height * s) / 2)) * Affine.scale(s)
     new Renderer(this).renderRoot(pm, base * rootTransform)
     pm
 
   /** Renders at the document's natural size multiplied by `scale` (canvas size rounded up, like resvg), without any fitting. */
-  def renderScaled(scale: Double, background: Option[Color] = None): Pixmap =
+  def renderScaled(scale: Double, background: Color = Color.Transparent): Pixmap =
     val pm = new Pixmap(math.max(1, math.ceil(width * scale - 1e-9).toInt), math.max(1, math.ceil(height * scale - 1e-9).toInt))
-    background.foreach(pm.clear)
+    if background.a > 0 then pm.clear(background)
     new Renderer(this).renderRoot(pm, Affine.scale(scale) * rootTransform)
     pm
 

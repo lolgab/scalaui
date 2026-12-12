@@ -16,12 +16,12 @@ import scalaui.text.*
 
 ```scala
 object TextLayout:
-  def layout(text: String, shaper: Shaper, size: Double, maxWidth: Option[Double] = None, align: Align = Align.Left,
+  def layout(text: String, shaper: Shaper, size: Double, maxWidth: Double = Double.PositiveInfinity, align: Align = Align.Left,
              lineHeightScale: Double = 1.0, direction: Int = Bidi.Auto, features: Seq[FontFeature] = Nil,
              language: Option[String] = None, tracking: Double = 0.0): TextLayout
 ```
 
-`Align` is `Left`, `Center` or `Right`. `maxWidth = None` lays out on one line (plus explicit newlines); with a width, text wraps at line-break opportunities. `direction` is `Bidi.Ltr`, `Bidi.Rtl` or `Bidi.Auto` (first strong character).
+`Align` is `Left`, `Center` or `Right`. With the default `maxWidth = Double.PositiveInfinity` text is laid out on one line (plus explicit newlines); with a finite width it wraps at line-break opportunities. `direction` is `Bidi.Ltr`, `Bidi.Rtl` or `Bidi.Auto` (first strong character).
 
 A `TextLayout` holds `lines: Vector[Line]`, `width` and `height`. Each `Line` has `start`/`end` (UTF-16 range), `glyphs` in visual order (`GlyphPos(glyph, x, y, cluster, advance, font, end, level)`), and `x`, `top`, `baseline`, `height`, `width`.
 
@@ -36,11 +36,11 @@ A `TextLayout` holds `lines: Vector[Line]`, `width` and `height`. Each `Line` ha
 
 ```scala
 final case class TextStyle(shaper: Shaper, size: Double, color: Color = Color.Black, underline: Boolean = false,
-    strikethrough: Boolean = false, background: Option[Color] = None, letterSpacing: Double = 0.0,
+    strikethrough: Boolean = false, background: Color = Color.Transparent, letterSpacing: Double = 0.0,
     baselineShift: Double = 0.0, features: Seq[FontFeature] = Nil, language: Option[String] = None)
 final case class Span(text: String, style: TextStyle)
 
-RichLayout.layout(spans: Seq[Span], maxWidth: Option[Double] = None, align: Align = Align.Left,
+RichLayout.layout(spans: Seq[Span], maxWidth: Double = Double.PositiveInfinity, align: Align = Align.Left,
                   lineSpacing: Double = 1.0, direction: Int = Bidi.Auto): RichLayout
 ```
 
@@ -61,7 +61,7 @@ Colour glyphs (COLR v0/v1 layers, `sbix` and `CBDT` bitmaps; see [font](font.md)
 
 ## Vertical text
 
-`TextLayout.layoutVertical(text, shaper, size, maxHeight, align, lineHeightScale, features, language, tracking): VerticalLayout` lays text out in columns that run right to left, glyphs top to bottom: UAX #50 decides per character whether it stands upright (shaped with `vert`/vmtx/VORG) or lies sideways (shaped horizontally and rotated 90 degrees clockwise). `TextRenderer.drawVertical` draws it. The [svg](svg.md) module uses the same orientation rules for `writing-mode`.
+`TextLayout.layoutVertical(text, shaper, size, maxHeight = Double.PositiveInfinity, align, lineHeightScale, features, language, tracking): VerticalLayout` lays text out in columns that run right to left, glyphs top to bottom: UAX #50 decides per character whether it stands upright (shaped with `vert`/vmtx/VORG) or lies sideways (shaped horizontally and rotated 90 degrees clockwise). `TextRenderer.drawVertical` draws it. The [svg](svg.md) module uses the same orientation rules for `writing-mode`.
 
 ## Example
 
@@ -80,7 +80,7 @@ val canvas = new Canvas(gpu.whiteTexture)
 val renderer = new TextRenderer(new GlyphAtlas(gpu))
 val sans = new Shaper(FontFace.notoSans)
 
-val para = TextLayout.layout("The quick brown fox jumps over the lazy dog. שלום עולם", sans, 16, Some(260))
+val para = TextLayout.layout("The quick brown fox jumps over the lazy dog. שלום עולם", sans, 16, maxWidth = 260)
 val (cx, cy, ch) = para.caret(5)
 
 var running = true

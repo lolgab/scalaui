@@ -25,11 +25,12 @@ object FontFamily:
 object SystemFonts:
   /** Standard font directories for the running OS (existing ones only). */
   def directories: Seq[String] =
-    import scala.scalanative.meta.LinktimeInfo
+    // the OS the program runs on (a Cosmopolitan libc build runs on all of them)
+    import scala.scalanative.runtime.Platform
     val home = sys.env.getOrElse("HOME", sys.env.getOrElse("USERPROFILE", ""))
     val all =
-      if LinktimeInfo.isMac then Seq("/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts", s"$home/Library/Fonts")
-      else if LinktimeInfo.isWindows then Seq(sys.env.getOrElse("WINDIR", "C:\\Windows") + "\\Fonts", s"$home\\AppData\\Local\\Microsoft\\Windows\\Fonts")
+      if Platform.isMac() then Seq("/System/Library/Fonts", "/System/Library/Fonts/Supplemental", "/Library/Fonts", s"$home/Library/Fonts")
+      else if Platform.isWindows() then Seq(sys.env.getOrElse("WINDIR", "C:\\Windows") + "\\Fonts", s"$home\\AppData\\Local\\Microsoft\\Windows\\Fonts")
       else Seq("/usr/share/fonts", "/usr/local/share/fonts", s"$home/.fonts", s"$home/.local/share/fonts")
     all.filter(d => d.nonEmpty && Files.isDirectory(Paths.get(d)))
 

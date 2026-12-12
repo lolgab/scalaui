@@ -1,12 +1,110 @@
 // Windows UI Automation provider, implemented in C because UIA calls providers from RPC threads that Scala Native knows
 // nothing about. Scala hands over an immutable snapshot (scalaui_uia_set_nodes) and polls for presses; everything the
 // COM objects touch lives in this file behind a critical section. Only the system headers are used.
+//
+// It is also compiled into the x86_64 half of Cosmopolitan libc builds (scalino's `--native-target-triple cosmo`), where
+// there is no <windows.h>: the few types and functions used here are declared below, the COM methods are given
+// Microsoft's calling convention, and the Win32 functions are called through GetProcAddress pointers. Windows runs the
+// COM methods on threads that Cosmopolitan did not create, which have none of its thread state, so this file calls no
+// Cosmopolitan function there except pure ones (memset, memcmp, iswalnum, iswspace): memory comes from the process heap
+// and strings are UTF-16 (`WS("...")` literals, `u16*` helpers), as Cosmopolitan's wchar_t is 32 bits.
+#if defined(__COSMOPOLITAN__) && defined(__x86_64__)
+#define SCALAUI_UIA_COSMO 1
+#endif
+#if defined(_WIN32) || defined(SCALAUI_UIA_COSMO)
 #ifdef _WIN32
 #include <windows.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 #include <wctype.h>
+#define WS(s) L##s
+static HMODULE loadLib(const char *name) { return LoadLibraryA(name); }
+static void *sym(HMODULE m, const char *name) { return (void *)GetProcAddress(m, name); }
+static void uiaInit(void) {}
+#define u16len wcslen
+#define u16dup _wcsdup
+#else
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+#include <wctype.h>
+#define WS(s) u##s
+#define WINAPI __attribute__((ms_abi))
+#define STDMETHODCALLTYPE __attribute__((ms_abi))
+typedef uint16_t WCHAR;
+typedef int32_t LONG, HRESULT;
+typedef uint32_t ULONG, UINT;
+typedef int BOOL;
+typedef void *HWND, *HMODULE;
+typedef int64_t LRESULT, LPARAM, INT_PTR;
+typedef uint64_t WPARAM;
+typedef struct { uint32_t Data1; uint16_t Data2, Data3; uint8_t Data4[8]; } GUID;
+typedef const GUID *REFIID;
+typedef struct IUnknown IUnknown;
+typedef struct { uint16_t vt, r1, r2, r3; union { int32_t lVal; int16_t boolVal; WCHAR *bstrVal; IUnknown *punkVal; double dblVal; void *rec[2]; }; } VARIANT;
+typedef struct { LONG x, y; } POINT;
+typedef struct { LONG left, top, right, bottom; } RECT;
+typedef struct { void *opaque[5]; } CRITICAL_SECTION;
+#define TRUE 1
+#define FALSE 0
+#define VT_I4 3
+#define VT_R8 5
+#define VT_BSTR 8
+#define VT_BOOL 11
+#define VT_UNKNOWN 13
+#define VARIANT_TRUE ((int16_t)-1)
+#define VARIANT_FALSE ((int16_t)0)
+#define IsEqualGUID(a, b) (memcmp((a), (b), sizeof(GUID)) == 0)
+#define InterlockedCompareExchange(p, v, c) __sync_val_compare_and_swap((p), (c), (v))
+#define InterlockedIncrement(p) __sync_add_and_fetch((p), 1)
+#define InterlockedDecrement(p) __sync_sub_and_fetch((p), 1)
+// Cosmopolitan's own (System V) wrappers of these two
+int64_t LoadLibraryA(const char *name);
+void *GetProcAddress(int64_t module, const char *name);
+static HMODULE loadLib(const char *name) { return (HMODULE)(intptr_t)LoadLibraryA(name); }
+static void *sym(HMODULE m, const char *name) { return GetProcAddress((int64_t)(intptr_t)m, name); }
+static void (WINAPI *pInitCS)(CRITICAL_SECTION *), (WINAPI *pEnterCS)(CRITICAL_SECTION *), (WINAPI *pLeaveCS)(CRITICAL_SECTION *);
+static void *(WINAPI *pGetProcessHeap)(void);
+static void *(WINAPI *pHeapAlloc)(void *, uint32_t, size_t);
+static void *(WINAPI *pHeapReAlloc)(void *, uint32_t, void *, size_t);
+static BOOL (WINAPI *pHeapFree)(void *, uint32_t, void *);
+static BOOL (WINAPI *pClientToScreen)(HWND, POINT *);
+static BOOL (WINAPI *pGetClientRect)(HWND, RECT *);
+static void *heap;
+// first called on the program's thread (UIA threads only appear once a provider was handed out)
+static void uiaInit(void) {
+    if (heap) return;
+    HMODULE k32 = loadLib("kernel32.dll"), u32 = loadLib("user32.dll");
+    pInitCS = sym(k32, "InitializeCriticalSection"); pEnterCS = sym(k32, "EnterCriticalSection"); pLeaveCS = sym(k32, "LeaveCriticalSection");
+    pGetProcessHeap = sym(k32, "GetProcessHeap"); pHeapAlloc = sym(k32, "HeapAlloc"); pHeapReAlloc = sym(k32, "HeapReAlloc"); pHeapFree = sym(k32, "HeapFree");
+    pClientToScreen = sym(u32, "ClientToScreen"); pGetClientRect = sym(u32, "GetClientRect");
+    heap = pGetProcessHeap();
+}
+#define InitializeCriticalSection(c) pInitCS(c)
+#define EnterCriticalSection(c) pEnterCS(c)
+#define LeaveCriticalSection(c) pLeaveCS(c)
+#define ClientToScreen(h, p) pClientToScreen((h), (p))
+#define GetClientRect(h, r) pGetClientRect((h), (r))
+static void *uiaAlloc(size_t n) { return pHeapAlloc(heap, 8, n ? n : 1); } // HEAP_ZERO_MEMORY
+static void *uiaRealloc(void *p, size_t n) { return p ? pHeapReAlloc(heap, 8, p, n ? n : 1) : uiaAlloc(n); }
+static void uiaFree(void *p) { if (p) pHeapFree(heap, 0, p); }
+#define calloc(c, n) uiaAlloc((size_t)(c) * (size_t)(n))
+#define realloc(p, n) uiaRealloc((p), (n))
+#define free(p) uiaFree(p)
+static size_t u16len(const WCHAR *s) { size_t n = 0; while (s[n]) n++; return n; }
+static WCHAR *u16dup(const WCHAR *s) { size_t n = u16len(s); WCHAR *d = uiaAlloc((n + 1) * sizeof(WCHAR)); memcpy(d, s, n * sizeof(WCHAR)); return d; }
+#endif
+// strncmp on UTF-16 units; `icase` folds ASCII letters only (as _wcsnicmp does in the C locale)
+static int u16ncmp(const WCHAR *a, const WCHAR *b, int n, int icase) {
+    for (int i = 0; i < n; i++) {
+        WCHAR x = a[i], y = b[i];
+        if (icase) { if (x >= 'A' && x <= 'Z') x += 32; if (y >= 'A' && y <= 'Z') y += 32; }
+        if (x != y) return x < y ? -1 : 1;
+        if (!x) return 0;
+    }
+    return 0;
+}
 
 #define S_OK_ 0
 #define E_NOINTERFACE_ ((HRESULT)0x80004002L)
@@ -28,6 +126,7 @@ static State *states[16];
 static Iface **ifaces = NULL; static int ifaceCount = 0, ifaceCap = 0;
 
 static void lock(void) {
+    uiaInit();
     if (InterlockedCompareExchange(&csReady, 1, 0) == 0) InitializeCriticalSection(&cs);
     EnterCriticalSection(&cs);
 }
@@ -47,16 +146,16 @@ static ReturnProviderFn pReturnProvider; static HostProviderFn pHostProvider; st
 static SysAllocFn pSysAlloc; static SafeArrayCreateFn pSafeCreate; static SafeArrayPutFn pSafePut; static SysAllocLenFn pSysAllocLen; static NotSupportedFn pNotSupported;
 static void loadFunctions(void) {
     if (pReturnProvider) return;
-    HMODULE uia = LoadLibraryA("uiautomationcore.dll"), oa = LoadLibraryA("oleaut32.dll");
-    pReturnProvider = (ReturnProviderFn)GetProcAddress(uia, "UiaReturnRawElementProvider");
-    pHostProvider = (HostProviderFn)GetProcAddress(uia, "UiaHostProviderFromHwnd");
-    pRaise = (RaiseEventFn)GetProcAddress(uia, "UiaRaiseAutomationEvent");
-    pListening = (ListeningFn)GetProcAddress(uia, "UiaClientsAreListening");
-    pSysAlloc = (SysAllocFn)GetProcAddress(oa, "SysAllocString");
-    pSafeCreate = (SafeArrayCreateFn)GetProcAddress(oa, "SafeArrayCreateVector");
-    pSafePut = (SafeArrayPutFn)GetProcAddress(oa, "SafeArrayPutElement");
-    pSysAllocLen = (SysAllocLenFn)GetProcAddress(oa, "SysAllocStringLen");
-    pNotSupported = (NotSupportedFn)GetProcAddress(uia, "UiaGetReservedNotSupportedValue");
+    HMODULE uia = loadLib("uiautomationcore.dll"), oa = loadLib("oleaut32.dll");
+    pReturnProvider = (ReturnProviderFn)sym(uia, "UiaReturnRawElementProvider");
+    pHostProvider = (HostProviderFn)sym(uia, "UiaHostProviderFromHwnd");
+    pRaise = (RaiseEventFn)sym(uia, "UiaRaiseAutomationEvent");
+    pListening = (ListeningFn)sym(uia, "UiaClientsAreListening");
+    pSysAlloc = (SysAllocFn)sym(oa, "SysAllocString");
+    pSafeCreate = (SafeArrayCreateFn)sym(oa, "SafeArrayCreateVector");
+    pSafePut = (SafeArrayPutFn)sym(oa, "SafeArrayPutElement");
+    pSysAllocLen = (SysAllocLenFn)sym(oa, "SysAllocStringLen");
+    pNotSupported = (NotSupportedFn)sym(uia, "UiaGetReservedNotSupportedValue");
 }
 
 // ---- GUIDs
@@ -110,7 +209,14 @@ static ULONG STDMETHODCALLTYPE addRef(Iface *f) { (void)f; return 2; }
 static ULONG STDMETHODCALLTYPE releaseRef(Iface *f) { (void)f; return 1; }
 
 // ---- helpers
-static WCHAR *bstrOf(const WCHAR *s) { return pSysAlloc(s ? s : L""); }
+static void nodeId(WCHAR *out, int node) {   // "window", or "n<index>"
+    static const WCHAR window[] = WS("window");
+    if (node == 0) { memcpy(out, window, sizeof window); return; }
+    char digits[12]; int k = 0; unsigned v = (unsigned)(node - 1);
+    do { digits[k++] = (char)('0' + v % 10); v /= 10; } while (v);
+    int j = 0; out[j++] = 'n'; while (k > 0) out[j++] = (WCHAR)digits[--k]; out[j] = 0;
+}
+static WCHAR *bstrOf(const WCHAR *s) { return pSysAlloc(s ? s : WS("")); }
 static void variantInt(VARIANT *v, int i) { v->vt = VT_I4; v->lVal = i; }
 static void variantBool(VARIANT *v, int b) { v->vt = VT_BOOL; v->boolVal = b ? VARIANT_TRUE : VARIANT_FALSE; }
 static void variantStr(VARIANT *v, const WCHAR *s) { v->vt = VT_BSTR; v->bstrVal = bstrOf(s); }
@@ -131,16 +237,17 @@ static HRESULT STDMETHODCALLTYPE propertyValue(Iface *f, int prop, VARIANT *v) {
     lock();
     Node *n = nodeOf(f);
     switch (prop) {
-        case 30005: variantStr(v, f->node == 0 ? f->state->title : (n ? n->name : L"")); break;                       // Name
+        case 30005: variantStr(v, f->node == 0 ? f->state->title : (n ? n->name : WS(""))); break;                       // Name
         case 30003: variantInt(v, f->node == 0 ? 50032 : (n ? n->ctype : 50026)); break;                                // ControlType
         case 30010: variantBool(v, !(n && (n->flags & F_DISABLED))); break;                                             // IsEnabled
         case 30009: variantBool(v, n && !(n->flags & F_DISABLED) && (n->flags & F_FOCUSABLE)); break;                   // IsKeyboardFocusable
         case 30008: variantBool(v, n && (n->flags & F_FOCUSED)); break;                                                 // HasKeyboardFocus
-        case 30011: { WCHAR id[24]; if (f->node == 0) wcscpy(id, L"window"); else wsprintfW(id, L"n%d", f->node - 1); variantStr(v, id); break; }
-        case 30012: variantStr(v, f->node == 0 ? L"ScalauiWindow" : L"ScalauiWidget"); break;                           // ClassName
+        case 30011: { WCHAR id[24]; nodeId(id, f->node); variantStr(v, id); break; }                                       // AutomationId
+        case 30012: variantStr(v, f->node == 0 ? WS("ScalauiWindow") : WS("ScalauiWidget")); break;                           // ClassName
         case 30016: case 30017: variantBool(v, 1); break;                                                               // IsControlElement/IsContentElement
-        case 30024: variantStr(v, L"scalaui"); break;                                                                   // FrameworkId
-        case 30020: if (f->node == 0) variantInt(v, (int)(INT_PTR)f->state->hwnd); break;                               // NativeWindowHandle
+        case 30024: variantStr(v, WS("scalaui")); break;                                                                   // FrameworkId
+        // NativeWindowHandle (30020) comes from the host provider: reported here as well, it made UI Automation show the
+        // root as a second window nested in the first, whose siblings were the desktop's windows
         default: break;
     }
     unlock();
@@ -225,18 +332,18 @@ static HRESULT STDMETHODCALLTYPE invoke(Iface *f) {
     return S_OK_;
 }
 static HRESULT STDMETHODCALLTYPE toggleState(Iface *f, int *out) { lock(); Node *n = nodeOf(f); *out = n && (n->flags & F_CHECKED) ? 1 : 0; unlock(); return S_OK_; }
-static HRESULT STDMETHODCALLTYPE valueText(Iface *f, WCHAR **out) { lock(); Node *n = nodeOf(f); *out = bstrOf(n ? n->value : L""); unlock(); return S_OK_; }
+static HRESULT STDMETHODCALLTYPE valueText(Iface *f, WCHAR **out) { lock(); Node *n = nodeOf(f); *out = bstrOf(n ? n->value : WS("")); unlock(); return S_OK_; }
 static void queueEdit(State *s, int index, int kind, int a, int b, const WCHAR *text) {
     if (s->editCount >= 32) return;
     Edit *e = &s->edits[(s->editHead + s->editCount) % 32];
-    e->index = index; e->kind = kind; e->a = a; e->b = b; e->text = text ? _wcsdup(text) : NULL;
+    e->index = index; e->kind = kind; e->a = a; e->b = b; e->text = text ? u16dup(text) : NULL;
     s->editCount++;
 }
 static HRESULT STDMETHODCALLTYPE setValueText(Iface *f, const WCHAR *t) {
     lock();
     Node *n = nodeOf(f);
     int ok = n && (n->flags & F_EDITABLE);
-    if (ok) queueEdit(f->state, f->node - 1, 0, 0, 0, t ? t : L"");
+    if (ok) queueEdit(f->state, f->node - 1, 0, 0, 0, t ? t : WS(""));
     unlock();
     return ok ? S_OK_ : UIA_E_ELEMENTNOTAVAILABLE_;
 }
@@ -260,23 +367,23 @@ static Range *newRange(State *s, int node, int start, int end) {
 }
 static const WCHAR *textOf(Range *r, int *len) {
     Node *n = (r->node > 0 && r->node <= r->state->count) ? &r->state->nodes[r->node - 1] : NULL;
-    const WCHAR *t = n && n->value ? n->value : L"";
-    *len = (int)wcslen(t);
+    const WCHAR *t = n && n->value ? n->value : WS("");
+    *len = (int)u16len(t);
     return t;
 }
 static int isLow(WCHAR c) { return c >= 0xDC00 && c <= 0xDFFF; }
-static int isWordCh(WCHAR c) { return iswalnum(c) || c == L'_' || (c >= 0xD800 && c <= 0xDFFF); }
+static int isWordCh(WCHAR c) { return iswalnum(c) || c == '_' || (c >= 0xD800 && c <= 0xDFFF); }
 // TextUnit: 0 character, 1 format, 2 word, 3 line, 4 paragraph, 5 page, 6 document
 static int unitStart(const WCHAR *t, int len, int pos, int unit) {
     if (pos > len) pos = len;
     switch (unit) {
         case 0: while (pos > 0 && pos < len && isLow(t[pos])) pos--; return pos;
-        case 2: { if (pos >= len) return len; if (t[pos] == L'\n') return pos;
+        case 2: { if (pos >= len) return len; if (t[pos] == '\n') return pos;
             int cls = isWordCh(t[pos]); int p = pos;
-            if (iswspace(t[pos]) && t[pos] != L'\n') { while (p > 0 && iswspace(t[p - 1]) && t[p - 1] != L'\n') p--; cls = 2; }
-            else while (p > 0 && t[p - 1] != L'\n' && !iswspace(t[p - 1]) && isWordCh(t[p - 1]) == cls) p--;
+            if (iswspace(t[pos]) && t[pos] != '\n') { while (p > 0 && iswspace(t[p - 1]) && t[p - 1] != '\n') p--; cls = 2; }
+            else while (p > 0 && t[p - 1] != '\n' && !iswspace(t[p - 1]) && isWordCh(t[p - 1]) == cls) p--;
             return p; }
-        case 3: case 4: { int p = pos; while (p > 0 && t[p - 1] != L'\n') p--; return p; }
+        case 3: case 4: { int p = pos; while (p > 0 && t[p - 1] != '\n') p--; return p; }
         default: return 0;
     }
 }
@@ -284,12 +391,12 @@ static int unitEnd(const WCHAR *t, int len, int pos, int unit) {
     if (pos >= len) return len;
     switch (unit) {
         case 0: return (pos + 1 < len && isLow(t[pos + 1])) ? pos + 2 : pos + 1;
-        case 2: { if (t[pos] == L'\n') return pos + 1;
+        case 2: { if (t[pos] == '\n') return pos + 1;
             int p = pos; int ws = iswspace(t[p]);
             if (!ws) { int cls = isWordCh(t[p]); if (cls) while (p < len && isWordCh(t[p]) && !iswspace(t[p])) p++; else p++; }
-            while (p < len && iswspace(t[p]) && t[p] != L'\n') p++;
+            while (p < len && iswspace(t[p]) && t[p] != '\n') p++;
             return p > pos ? p : pos + 1; }
-        case 3: case 4: { int p = pos; while (p < len && t[p] != L'\n') p++; return p < len ? p + 1 : len; }
+        case 3: case 4: { int p = pos; while (p < len && t[p] != '\n') p++; return p < len ? p + 1 : len; }
         default: return len;
     }
 }
@@ -315,12 +422,12 @@ static HRESULT STDMETHODCALLTYPE rExpand(Range *r, int unit) {
 static HRESULT STDMETHODCALLTYPE rFindAttribute(Range *r, int id, VARIANT v, BOOL back, Range **out) { (void)r; (void)id; (void)v; (void)back; *out = NULL; return S_OK_; }
 static HRESULT STDMETHODCALLTYPE rFindText(Range *r, WCHAR *text, BOOL back, BOOL ignoreCase, Range **out) {
     *out = NULL;
-    lock(); int len; const WCHAR *t = textOf(r, &len); int m = text ? (int)wcslen(text) : 0;
+    lock(); int len; const WCHAR *t = textOf(r, &len); int m = text ? (int)u16len(text) : 0;
     if (m > 0) {
         int from = r->start, to = r->end - m;
         for (int k = 0; k <= to - from; k++) {
             int i = back ? to - k : from + k;
-            if ((ignoreCase ? _wcsnicmp(t + i, text, m) : wcsncmp(t + i, text, m)) == 0) { *out = newRange(r->state, r->node, i, i + m); break; }
+            if (u16ncmp(t + i, text, m, ignoreCase) == 0) { *out = newRange(r->state, r->node, i, i + m); break; }
         }
     }
     unlock(); return S_OK_;
@@ -395,11 +502,11 @@ static HRESULT STDMETHODCALLTYPE tGetSelection(Iface *f, void **out) {
     *out = rangeArray(r); rRelease(r); return S_OK_;
 }
 static HRESULT STDMETHODCALLTYPE tVisibleRanges(Iface *f, void **out) {
-    lock(); Node *n = nodeOf(f); Range *r = newRange(f->state, f->node, 0, n && n->value ? (int)wcslen(n->value) : 0); unlock();
+    lock(); Node *n = nodeOf(f); Range *r = newRange(f->state, f->node, 0, n && n->value ? (int)u16len(n->value) : 0); unlock();
     *out = rangeArray(r); rRelease(r); return S_OK_;
 }
 static HRESULT STDMETHODCALLTYPE tDocumentRange(Iface *f, Range **out) {
-    lock(); Node *n = nodeOf(f); *out = newRange(f->state, f->node, 0, n && n->value ? (int)wcslen(n->value) : 0); unlock(); return S_OK_;
+    lock(); Node *n = nodeOf(f); *out = newRange(f->state, f->node, 0, n && n->value ? (int)u16len(n->value) : 0); unlock(); return S_OK_;
 }
 static HRESULT STDMETHODCALLTYPE tRangeFromChild(Iface *f, void *child, Range **out) { (void)child; return tDocumentRange(f, out); }
 typedef struct { double x, y; } UiaPoint_;
@@ -425,7 +532,7 @@ static void buildTables(void) {
 static State *stateFor(HWND hwnd, int create) {
     for (int i = 0; i < 16; i++) if (states[i] && states[i]->hwnd == hwnd) return states[i];
     if (!create) return NULL;
-    for (int i = 0; i < 16; i++) if (!states[i]) { states[i] = calloc(1, sizeof(State)); states[i]->hwnd = hwnd; states[i]->title = _wcsdup(L""); return states[i]; }
+    for (int i = 0; i < 16; i++) if (!states[i]) { states[i] = calloc(1, sizeof(State)); states[i]->hwnd = hwnd; states[i]->title = u16dup(WS("")); return states[i]; }
     return NULL;
 }
 
@@ -447,10 +554,10 @@ void scalaui_uia_set_nodes(HWND hwnd, int n, const int *ctypes, const int *flags
             x->ctype = ctypes[i]; x->flags = flags[i];
             x->x = bounds[4 * i]; x->y = bounds[4 * i + 1]; x->w = bounds[4 * i + 2]; x->h = bounds[4 * i + 3];
             x->rangeValue = numbers[2 * i]; x->rangeMax = numbers[2 * i + 1];
-            x->name = _wcsdup(names[i]); x->value = _wcsdup(values[i]);
+            x->name = u16dup(names[i]); x->value = u16dup(values[i]);
             x->caret = textInfo[3 * i]; x->selStart = textInfo[3 * i + 1]; x->selEnd = textInfo[3 * i + 2];
         }
-        free(s->title); s->title = _wcsdup(title);
+        free(s->title); s->title = u16dup(title);
     }
     unlock();
 }

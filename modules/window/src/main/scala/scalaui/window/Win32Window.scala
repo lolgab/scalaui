@@ -6,7 +6,15 @@ import scala.collection.mutable
 import scala.collection.mutable.ArrayBuffer
 
 /** Win32 API bindings (user32/gdi32/kernel32 ship with Windows; nothing third-party). Structs are poked by byte offset. */
-@link("user32") @link("gdi32") @link("kernel32") @link("shell32") @link("advapi32") @link("imm32") @extern private[scalaui] object W:
+/** Window procedure thunk of Cosmopolitan builds (scalaui_cosmo.c). */
+@extern private object CosmoWin:
+  def scalaui_cosmo_set_wndproc(f: CFuncPtr4[Ptr[Byte], CUnsignedInt, CUnsignedLongLong, CLongLong, CLongLong]): Unit = extern
+  def scalaui_cosmo_wndproc_ptr(): Ptr[Byte] = extern
+  def scalaui_cosmo_filter_exceptions(): Unit = extern
+
+// the native libraries are linked through Os.byOs (WindowsLibs), so Cosmopolitan builds, which import these functions
+// into the executable instead (scalaui_cosmo_win.S), do not ask for them
+@extern private[scalaui] object W:
   def GetModuleHandleW(name: Ptr[CShort]): Ptr[Byte] = extern
   def RegisterClassExW(wc: Ptr[Byte]): CUnsignedShort = extern
   def CreateWindowExW(exStyle: CUnsignedInt, cls: Ptr[CShort], title: Ptr[CShort], style: CUnsignedInt, x: CInt, y: CInt, w: CInt, h: CInt,
@@ -119,15 +127,15 @@ final class Win32Window private (val hwnd: Ptr[Byte]) extends Window:
   override def setMenuBar(menus: Seq[MenuEntry.Submenu]): Unit = Zone {
     val sc = Map.newBuilder[(Int, Boolean, Boolean, Boolean), Int]
     def label(title: String, shortcut: String): String =
-      Shortcut.parse(shortcut, isMac = false).fold(title) { k =>
+      Shortcut.parse(shortcut, isMac = false).fold(Shortcut.win32MenuText(title)) { k =>
         val parts = Seq(if k.control then "Ctrl" else "", if k.alt then "Alt" else "", if k.shift then "Shift" else "", k.key.capitalize).filter(_.nonEmpty)
-        title + "\t" + parts.mkString("+")
+        Shortcut.win32MenuText(title) + "\t" + parts.mkString("+")
       }
     def build(entries: Seq[MenuEntry]): Ptr[Byte] =
       val m = W.CreatePopupMenu()
       entries.foreach {
         case MenuEntry.Separator => W.AppendMenuW(m, 0x800.toUInt, 0.toULong, null)
-        case nested: MenuEntry.Submenu => W.AppendMenuW(m, 0x10.toUInt, build(nested.entries).toLong.toULong, Win32Window.wide(nested.title))
+        case nested: MenuEntry.Submenu => W.AppendMenuW(m, 0x10.toUInt, build(nested.entries).toLong.toULong, Win32Window.wide(Shortcut.win32MenuText(nested.title)))
         case MenuEntry.Item(title, id, shortcut, enabled, checked) =>
           val flags = 0 | (if enabled then 0 else 3) | (if checked then 8 else 0) // MF_GRAYED, MF_CHECKED
           W.AppendMenuW(m, flags.toUInt, (id + 1).toULong, Win32Window.wide(label(title, shortcut)))
@@ -137,7 +145,7 @@ final class Win32Window private (val hwnd: Ptr[Byte]) extends Window:
       }
       m
     val bar = W.CreateMenu()
-    menus.foreach(sub => W.AppendMenuW(bar, 0x10.toUInt, build(sub.entries).toLong.toULong, Win32Window.wide(sub.title))) // MF_POPUP
+    menus.foreach(sub => W.AppendMenuW(bar, 0x10.toUInt, build(sub.entries).toLong.toULong, Win32Window.wide(Shortcut.win32MenuText(sub.title)))) // MF_POPUP
     val old = menuHandle
     menuHandle = bar
     shortcuts = sc.result()
@@ -363,9 +371,9 @@ object Win32Window:
     val m = W.CreatePopupMenu()
     entries.foreach {
       case MenuEntry.Separator => W.AppendMenuW(m, 0x800.toUInt, 0.toULong, null)
-      case n: MenuEntry.Submenu => W.AppendMenuW(m, 0x10.toUInt, popup(n.entries).toLong.toULong, wide(n.title))
+      case n: MenuEntry.Submenu => W.AppendMenuW(m, 0x10.toUInt, popup(n.entries).toLong.toULong, wide(Shortcut.win32MenuText(n.title)))
       case MenuEntry.Item(t, id, _, enabled, checked) =>
-        W.AppendMenuW(m, ((if enabled then 0 else 3) | (if checked then 8 else 0)).toUInt, (id + 1).toULong, wide(t))
+        W.AppendMenuW(m, ((if enabled then 0 else 3) | (if checked then 8 else 0)).toUInt, (id + 1).toULong, wide(Shortcut.win32MenuText(t)))
     }
     m
   }
@@ -424,7 +432,9 @@ object Win32Window:
         val chars = if (vk >= 0x41 && vk <= 0x5A) || (vk >= 0x30 && vk <= 0x39) then vk.toChar.toLower.toString else ""
         win.queue += Event.KeyDown(keyOf(vk), "", chars, mods, ((lp >> 30) & 1) != 0)
         if msg.toInt == 0x0104 then W.DefWindowProcW(hwnd, msg, wp, lp) else 0L
-      case 0x0101 | 0x0105 => win.queue += Event.KeyUp(keyOf((wpl & 0xff).toInt), mods); 0L
+      case 0x0101 => win.queue += Event.KeyUp(keyOf((wpl & 0xff).toInt), mods); 0L
+      case 0x0105 => // WM_SYSKEYUP: Windows enters the menu bar from it (Alt alone, F10)
+        win.queue += Event.KeyUp(keyOf((wpl & 0xff).toInt), mods); W.DefWindowProcW(hwnd, msg, wp, lp)
       case 0x0020 if (lp & 0xffff) == 1L => // WM_SETCURSOR over the client area
         W.SetCursor(win.cursorHandle); 1L
       case 0x0007 => win.queue += Event.Focused(true); 0L
@@ -452,7 +462,7 @@ object Win32Window:
         val pt = stackalloc[CInt](2)
         W.DragQueryPoint(h, pt)
         W.DragFinish(h)
-        win.queue += Event.FilesDropped(paths, pt(0) / s, pt(1) / s); 0L
+        win.queue += Event.FilesDropped(paths.map(java.nio.file.Paths.get(_)), pt(0) / s, pt(1) / s); 0L
       case 0x001A => // WM_SETTINGCHANGE (theme switches arrive as "ImmersiveColorSet")
         W.DefWindowProcW(hwnd, msg, wp, lp)
       case 0x010D => 0L // WM_IME_STARTCOMPOSITION: composition is drawn inline by the app
@@ -488,7 +498,12 @@ object Win32Window:
         0L
       case _ => W.DefWindowProcW(hwnd, msg, wp, lp)
 
+  /** Cosmopolitan builds: lets system DLLs handle the exceptions they raise themselves (see scalaui_cosmo.c). Called
+    * before the first window or dialog. */
+  private[scalaui] def prepareCosmo(): Unit = if Os.isCosmo then CosmoWin.scalaui_cosmo_filter_exceptions()
+
   def apply(title: String, width: Int, height: Int): Win32Window = Zone {
+    prepareCosmo()
     W.SetProcessDPIAware()
     val inst = W.GetModuleHandleW(null)
     if !registered then
@@ -497,7 +512,12 @@ object Win32Window:
       var i = 0; while i < 80 do { wc(i) = 0.toByte; i += 1 }
       (wc.asInstanceOf[Ptr[CUnsignedInt]])(0) = 80.toUInt
       (wc + 4).asInstanceOf[Ptr[CUnsignedInt]](0) = 0x0003.toUInt // CS_HREDRAW | CS_VREDRAW
-      (wc + 8).asInstanceOf[Ptr[CFuncPtr4[Ptr[Byte], CUnsignedInt, CUnsignedLongLong, CLongLong, CLongLong]]](0) = CFuncPtr4.fromScalaFunction(wndProc)
+      val proc = CFuncPtr4.fromScalaFunction(wndProc)
+      if Os.isCosmo then
+        // Windows calls the window procedure with its own calling convention: a C thunk forwards to the Scala one
+        CosmoWin.scalaui_cosmo_set_wndproc(proc)
+        (wc + 8).asInstanceOf[Ptr[Ptr[Byte]]](0) = CosmoWin.scalaui_cosmo_wndproc_ptr()
+      else (wc + 8).asInstanceOf[Ptr[CFuncPtr4[Ptr[Byte], CUnsignedInt, CUnsignedLongLong, CLongLong, CLongLong]]](0) = proc
       (wc + 24).asInstanceOf[Ptr[Ptr[Byte]]](0) = inst
       (wc + 40).asInstanceOf[Ptr[Ptr[Byte]]](0) = W.LoadCursorW(null, 32512L.toPtr[Byte]) // IDC_ARROW
       (wc + 64).asInstanceOf[Ptr[Ptr[CShort]]](0) = wide(ClassName)

@@ -10,63 +10,71 @@ extension (ui: Ui)
   // --- bars ---
 
   /** A full-width tool strip `height` tall; `body` lays widgets out left to right, vertically centered on 28-point controls. */
-  def toolbar(height: Double = 40)(body: Ui => Unit): Unit =
+  def toolbar[R](height: Double = 40)(body: Ui => R): R =
     val ctx = ui.ctx; val st = ui.style
+    // first thing at the top of the window (also beside a side panel, whose remaining region starts a little lower):
+    // flush with the window's top edge, over the margin
+    val atWindowTop = ui.cursorPoint.y <= ui.region.y0 + 0.5 && ui.region.y0 <= ctx.padY + 10.5
+    if atWindowTop then ui.space(-ui.cursorPoint.y)
     val r = ui.allocate(ui.region.x1 - ui.region.x0 + ctx.padX * 2, height).translate(Vec2(-ctx.padX, 0))
     ctx.canvas.fillRect(r, st.chrome)
     ctx.canvas.fillRect(Rect(r.x0, r.y1 - 1, r.x1, r.y1), st.border)
     val c = ui.child(Rect(r.x0 + ctx.padX, r.y0 + (height - 28) / 2, r.x1 - ctx.padX, r.y1), false)
-    body(c)
+    val result = body(c)
     ui.space(-st.itemSpacing.y)
+    result
 
-  /** A tab strip over a band of grouped commands (Office-style ribbon). `body` receives the selected tab and the band's row;
-    * fill it with [[ribbonGroup]]s. */
-  def ribbon(selected: Var[Int], tabs: Seq[String], height: Double = 96)(body: (Int, Ui) => Unit): Unit =
+  /** An Office-style ribbon: a tab strip over a band of grouped commands. Each tab pairs its title with the band shown
+    * while it is selected (fill it with [[ribbonGroup]]s); `selected` holds the selected title.
+    * `ui.ribbon(tab)("Home" -> { band => ... }, "Insert" -> { band => ... })` */
+  def ribbon(selected: Var[String], height: Double = 96)(tabs: (String, Ui => Unit)*): Unit =
     val ctx = ui.ctx; val st = ui.style
     val strip = ui.allocate(ui.region.x1 - ui.region.x0 + ctx.padX * 2, st.minHeight + 8).translate(Vec2(-ctx.padX, 0))
     ctx.canvas.fillRect(strip, st.tabStrip)
     val sc = ui.child(Rect(strip.x0 + ctx.padX - 4, strip.y0 + 1, strip.x1, strip.y1), true)
-    sc.tabBar(selected, tabs)
+    sc.tabBar(selected, tabs.map(_._1))
     ui.space(-st.itemSpacing.y)
     val band = ui.allocate(strip.width, height).translate(Vec2(-ctx.padX, 0))
     ctx.canvas.fillRect(band, st.chrome)
     ctx.canvas.fillRect(Rect(band.x0, band.y1 - 1, band.x1, band.y1), st.border)
     val c = ui.child(Rect(band.x0 + ctx.padX, band.y0 + 6, band.x1, band.y1), false)
-    body(selected.value, c)
+    tabs.find(_._1 == selected.value).orElse(tabs.headOption).foreach((_, body) => body(c))
     ui.space(-st.itemSpacing.y)
 
   /** A titled group of commands in a ribbon band: content on top, caption below, a divider on the right. Call on the band's row. */
-  def ribbonGroup(title: String)(body: Ui => Unit): Unit =
+  def ribbonGroup[R](title: String)(body: Ui => R): R =
     val ctx = ui.ctx; val st = ui.style
     val capH = 18.0
     val top = ui.region.y0; val bottom = ui.region.y1
     val x0 = ui.cursorPoint.x
     val c = ui.child(Rect(x0, top, ui.region.x1, bottom - capH - 6), false)
-    body(c)
+    val result = body(c)
     val u = c.usedRect
     val cap = ctx.layout(title, st.caption)
     val w = math.max(u.width, cap.width) + 14
     ctx.paintText(cap, Point(x0 + (w - 14 - cap.width) / 2, bottom - capH - 4 + (capH - cap.height) / 2), st.groupLabel)
     ctx.canvas.fillRect(Rect(x0 + w - 7, top + 2, x0 + w - 6, bottom - 10), st.border)
     ui.allocate(w, bottom - top)
+    result
 
   /** A full-width bar at the bottom of the window (status bar); the remaining region ends above it. */
-  def statusBar(height: Double = 26)(body: Ui => Unit): Unit = ui.bottomBar(height, ui.style.statusBar)(body)
+  def statusBar[R](height: Double = 26)(body: Ui => R): R = ui.bottomBar(height, ui.style.statusBar)(body)
 
   /** Fills the rest of the current region with `color` (e.g. the workspace behind documents) and lays `body` out inside with `padding`. */
-  def workspace(color: Option[Color] = None, padding: Double = 16)(body: Ui => Unit): Unit =
+  def workspace[R](color: Color = ui.style.canvas, padding: Double = 16)(body: Ui => R): R =
     val ctx = ui.ctx
     val r = Rect(ui.region.x0 - ctx.padX, ui.cursorPoint.y, ui.region.x1 + ctx.padX, ui.region.y1)
-    ctx.canvas.fillRect(r, color.getOrElse(ui.style.canvas))
+    ctx.canvas.fillRect(r, color)
     val c = ui.child(Rect(r.x0 + padding, r.y0 + padding, r.x1 - padding, r.y1 - padding), true)
     body(c)
 
   /** Lays `body` out inside the current region shrunk by `amount` on each side. */
-  def padded(amount: Double)(body: Ui => Unit): Unit =
+  def padded[R](amount: Double)(body: Ui => R): R =
     val c = ui.child(Rect(ui.cursorPoint.x + amount, ui.cursorPoint.y + amount, ui.region.x1 - amount, ui.region.y1 - amount), true)
-    body(c)
+    val result = body(c)
     val u = c.usedRect
     ui.allocate(u.width + 2 * amount, u.height + 2 * amount)
+    result
 
   // --- buttons ---
 
@@ -79,12 +87,12 @@ extension (ui: Ui)
     val h = ctx.hoverAmount(id, r.hovered)
     val fill =
       if r.pressed then st.widgetActive
-      else if selected then Style.mix(st.checked, st.widgetHover, h * 0.5)
+      else if selected then st.checked.mix(st.widgetHover, h * 0.5)
       else if h > 0.01 then st.widgetHover.withAlpha((h * st.widgetHover.a).toFloat)
       else Color.Transparent
     if fill.a > 0 then ctx.canvas.fillRoundedRect(rect, st.rounding, fill)
     val ic = rect.inflate(-(size - 16) / 2, -(size - 16) / 2)
-    ctx.paintIcon(icon, ic, if selected then st.accentBright else Style.mix(st.icon, st.textStrong, h))
+    ctx.paintIcon(icon, ic, if selected then st.accentBright else st.icon.mix(st.textStrong, h))
     if tip.nonEmpty then ui.tooltip(r, tip)
     ctx.access(AccessRole.Button, tip, rect, checked = if selected then Some(true) else None)
     r
@@ -100,22 +108,22 @@ extension (ui: Ui)
     val h = ctx.hoverAmount(id, r.hovered)
     val fill =
       if r.pressed then st.widgetActive
-      else if selected then Style.mix(st.checked, st.widgetHover, h * 0.5)
+      else if selected then st.checked.mix(st.widgetHover, h * 0.5)
       else st.widgetHover.withAlpha((h * st.widgetHover.a).toFloat)
     if fill.a > 0.01 then ctx.canvas.fillRoundedRect(rect, st.rounding + 1, fill)
-    val col = if selected then st.accentBright else Style.mix(st.icon, st.textStrong, h)
+    val col = if selected then st.accentBright else st.icon.mix(st.textStrong, h)
     ctx.paintIcon(icon, Rect(rect.center.x - 12, rect.y0 + 7, rect.center.x + 12, rect.y0 + 31), col)
     val tx = rect.x0 + (rect.width - l.width - extra) / 2
-    ctx.paintText(l, Point(tx, rect.y0 + 36), Style.mix(st.text, st.textStrong, h))
+    ctx.paintText(l, Point(tx, rect.y0 + 36), st.text.mix(st.textStrong, h))
     if menu then ctx.paintIcon(Icons.chevronDown, Rect(tx + l.width + 1, rect.y0 + 36 + (l.height - 12) / 2, tx + l.width + 13, rect.y0 + 36 + (l.height + 12) / 2), st.textWeak)
     ctx.access(AccessRole.Button, label, rect, checked = if selected then Some(true) else None)
     r
 
   /** A button that opens a drop-down; `body` runs while open (menu items, separators, anything). */
-  def menuButton(label: String, icon: Option[Icon] = None, kind: ButtonKind = ButtonKind.Default)(body: Ui => Unit): Response =
+  def menuButton(label: String, icon: Icon = Icon.Empty, kind: ButtonKind = ButtonKind.Default)(body: Ui => Unit): Response =
     val ctx = ui.ctx; val st = ui.style
     val l = ctx.layout(label, st.fontSize, weight = Weight.Medium)
-    val iconW = if icon.isDefined then 22.0 else 0.0
+    val iconW = if !icon.isEmpty then 22.0 else 0.0
     val rect = ui.allocate(l.width + iconW + 40, math.max(l.height + 2 * st.buttonPadding.y, st.minHeight))
     val id = ui.nextId()
     val open = ctx.popupOwner == id
@@ -123,12 +131,12 @@ extension (ui: Ui)
     if r.clicked then ctx.popupOwner = if open then 0L else id
     val h = ctx.hoverAmount(id, r.hovered)
     val (fill, border, fg) = kind match
-      case ButtonKind.Primary => (Style.mix(st.accent, if st.dark then Color.White else Color.Black, 0.1 * h), Color.Transparent, st.onAccent)
-      case ButtonKind.Subtle => (if open then st.widgetActive else Style.mix(st.background, st.widgetHover, h), Color.Transparent, st.textStrong)
-      case _ => (if open then st.widgetActive else Style.mix(st.widget, st.widgetHover, h), Style.mix(st.border, st.borderHover, h), st.textStrong)
+      case ButtonKind.Primary => (st.accent.mix(if st.dark then Color.White else Color.Black, 0.1 * h), Color.Transparent, st.onAccent)
+      case ButtonKind.Subtle => (if open then st.widgetActive else st.background.mix(st.widgetHover, h), Color.Transparent, st.textStrong)
+      case _ => (if open then st.widgetActive else st.widget.mix(st.widgetHover, h), st.border.mix(st.borderHover, h), st.textStrong)
     ctx.box(rect, st.rounding, fill, border)
     var x = rect.x0 + 10
-    icon.foreach { i => ctx.paintIcon(i, Rect(x, rect.center.y - 8, x + 16, rect.center.y + 8), fg); x += iconW }
+    if !icon.isEmpty then { ctx.paintIcon(icon, Rect(x, rect.center.y - 8, x + 16, rect.center.y + 8), fg); x += iconW }
     ctx.paintText(l, Point(x, rect.y0 + (rect.height - l.height) / 2), fg)
     ctx.paintIcon(Icons.chevronDown, Rect(rect.x1 - 22, rect.center.y - 7, rect.x1 - 8, rect.center.y + 7), fg.withAlpha(0.8f))
     ctx.access(AccessRole.Button, label, rect)
@@ -146,7 +154,7 @@ extension (ui: Ui)
     val h = ctx.hoverAmount(id, r.hovered)
     val fill = if open then st.widgetActive else st.widgetHover.withAlpha((h * st.widgetHover.a).toFloat)
     if fill.a > 0.01 then ctx.canvas.fillRoundedRect(rect, st.rounding, fill)
-    ctx.paintIcon(icon, Rect(rect.x0 + 6, rect.center.y - 8, rect.x0 + 22, rect.center.y + 8), Style.mix(st.icon, st.textStrong, h))
+    ctx.paintIcon(icon, Rect(rect.x0 + 6, rect.center.y - 8, rect.x0 + 22, rect.center.y + 8), st.icon.mix(st.textStrong, h))
     ctx.paintIcon(Icons.chevronDown, Rect(rect.x1 - 17, rect.center.y - 6, rect.x1 - 5, rect.center.y + 6), st.textWeak)
     if !open then ui.tooltip(r, tip)
     ctx.access(AccessRole.Button, tip, rect)
@@ -173,11 +181,11 @@ extension (ui: Ui)
         if ctx.takeKey(Key.Down) then ctx.pendingFocusMove = 1 else if ctx.takeKey(Key.Up) then ctx.pendingFocusMove = -1
       }
 
-  /** A row of mutually exclusive options drawn as one pill (e.g. view modes). */
-  def segmented(selected: Var[Int], labels: Seq[String], icons: Seq[Icon] = Nil): Response =
+  /** Mutually exclusive `options` drawn as one pill (view modes, ranges), each shown with `show` and an optional `icon`. */
+  def segmented[T](selected: Var[T], options: Seq[T], show: T => String = (t: T) => t.toString, icon: T => Icon = (_: T) => Icon.Empty): Response =
     val ctx = ui.ctx; val st = ui.style
-    val ls = labels.zipWithIndex.map { (t, i) => (t, ctx.layout(t, st.fontSize - 0.5, weight = Weight.Medium), icons.lift(i)) }
-    val widths = ls.map((t, l, ic) => l.width + (if ic.isDefined then (if t.isEmpty then 16 else 22) else 0) + 22)
+    val ls = options.map { o => val t = show(o); (t, ctx.layout(t, st.fontSize - 0.5, weight = Weight.Medium), icon(o)) }
+    val widths = ls.map((t, l, ic) => l.width + (if !ic.isEmpty then (if t.isEmpty then 16 else 22) else 0) + 22)
     val rect = ui.allocate(widths.sum + 4, st.minHeight + 4)
     ctx.box(rect, st.rounding + 1, if st.dark then st.inputBackground else st.widget, st.border)
     var x = rect.x0 + 2
@@ -186,14 +194,14 @@ extension (ui: Ui)
       val seg = Rect(x, rect.y0 + 2, x + widths(i), rect.y1 - 2)
       val id = ui.nextId()
       val r = ctx.interact(seg, id, focusable = true)
-      if r.clicked && selected.value != i then { selected.value = i; changed = true }
-      val on = selected.value == i
+      if r.clicked && selected.value != options(i) then { selected.value = options(i); changed = true }
+      val on = selected.value == options(i)
       val a = ctx.animate(id, if on then 1.0 else 0.0, 0.12)
-      if a > 0.01 then ctx.box(seg, st.rounding, Style.mix(if st.dark then st.inputBackground else st.widget, if st.dark then st.widgetActive else st.menu, a), if st.dark then Color.Transparent else Style.mix(st.widget, st.border, a))
+      if a > 0.01 then ctx.box(seg, st.rounding, (if st.dark then st.inputBackground else st.widget).mix(if st.dark then st.widgetActive else st.menu, a), if st.dark then Color.Transparent else st.widget.mix(st.border, a))
       else if r.hovered then ctx.canvas.fillRoundedRect(seg, st.rounding, st.widgetHover.withAlpha(0.5f))
       val fg = if on then st.textStrong else st.textWeak
       var tx = seg.x0 + 11
-      ic.foreach { icn => ctx.paintIcon(icn, Rect(tx, seg.center.y - 8, tx + 16, seg.center.y + 8), fg); tx += (if t.isEmpty then 16 else 22) }
+      if !ic.isEmpty then { ctx.paintIcon(ic, Rect(tx, seg.center.y - 8, tx + 16, seg.center.y + 8), fg); tx += (if t.isEmpty then 16 else 22) }
       if t.nonEmpty then ctx.paintText(l, Point(tx, seg.y0 + (seg.height - l.height) / 2), fg)
       ctx.access(AccessRole.Tab, t, seg, checked = Some(on))
       x += widths(i)
@@ -209,8 +217,8 @@ extension (ui: Ui)
     val h = ctx.hoverAmount(id, r.hovered)
     if selected then ctx.canvas.fillRoundedRect(rect, st.rounding, st.checked)
     else if h > 0.01 then ctx.canvas.fillRoundedRect(rect, st.rounding, st.widgetHover.withAlpha((h * 0.8).toFloat))
-    val fg = if selected then st.textStrong else Style.mix(st.text, st.textStrong, h)
-    ctx.paintIcon(icon, Rect(rect.x0 + 8, rect.center.y - 8, rect.x0 + 24, rect.center.y + 8), if selected then st.accentBright else Style.mix(st.icon, st.textStrong, h))
+    val fg = if selected then st.textStrong else st.text.mix(st.textStrong, h)
+    ctx.paintIcon(icon, Rect(rect.x0 + 8, rect.center.y - 8, rect.x0 + 24, rect.center.y + 8), if selected then st.accentBright else st.icon.mix(st.textStrong, h))
     val l = ctx.layout(label, st.fontSize, weight = if selected then Weight.Medium else Weight.Regular)
     ctx.paintText(l, Point(rect.x0 + 32, rect.y0 + (rect.height - l.height) / 2), fg)
     if badge.nonEmpty then
@@ -224,13 +232,13 @@ extension (ui: Ui)
   // --- small displays ---
 
   /** A small rounded label, e.g. a status. */
-  def badge(text: String, color: Option[Color] = None): Response =
+  def badge(text: String, color: Color = ui.style.accent): Response =
     val ctx = ui.ctx; val st = ui.style
-    val c = color.getOrElse(st.accent)
+    val c = color
     val l = ctx.layout(text, st.captionSize + 0.5, weight = Weight.Medium)
     val rect = ui.allocate(l.width + 14, l.height + 4)
     ctx.canvas.fillRoundedRect(rect, rect.height / 2, c.withAlpha(if st.dark then 0.22f else 0.14f))
-    ctx.paintText(l, Point(rect.x0 + 7, rect.y0 + 2), if st.dark then Style.mix(c, Color.White, 0.35) else Style.mix(c, Color.Black, 0.25))
+    ctx.paintText(l, Point(rect.x0 + 7, rect.y0 + 2), if st.dark then c.mix(Color.White, 0.35) else c.mix(Color.Black, 0.25))
     ctx.access(AccessRole.Label, text, rect)
     Response(rect)
 
@@ -243,8 +251,21 @@ extension (ui: Ui)
     ctx.paintText(l, Point(rect.x0 + 5, rect.y0 + 2), st.textWeak)
     Response(rect)
 
+  /** A key figure for dashboards: a caption, the value in large type and an optional change shown as a green or red
+    * badge (`positive`), framed like a [[card]]. */
+  def metric(label: String, value: String, delta: String = "", positive: Boolean = true): Response =
+    val before = ui.cursorPoint
+    ui.card() { c =>
+      c.label(label, c.style.textWeak)
+      c.horizontal { row =>
+        row.label(value, c.style.textStrong, size = c.style.headingSize * 1.45, weight = Weight.SemiBold, tracking = -0.02)
+        if delta.nonEmpty then row.badge(delta, if positive then c.style.success else c.style.danger)
+      }
+    }
+    Response(Rect(before.x, before.y, ui.region.x1, ui.cursorPoint.y))
+
   /** A framed panel with an optional title, sized from the previous frame. */
-  def card(title: String = "")(body: Ui => Unit): Unit =
+  def card[R](title: String = "")(body: Ui => R): R =
     ui.group { g =>
       if title.nonEmpty then { g.strong(title); g.space(2) }
       body(g)
@@ -253,7 +274,7 @@ extension (ui: Ui)
   /** A text field with a search icon and hint. */
   def searchBox(value: Var[String], hint: String = "Search", width: Double = 220): Response =
     val ctx = ui.ctx; val st = ui.style
-    val r = ui.textEdit(value, width = Some(width), hint = hint)
+    val r = ui.textEdit(value, width = width, hint = hint)
     ctx.paintIcon(Icons.search, Rect(r.rect.x1 - 22, r.rect.center.y - 7, r.rect.x1 - 8, r.rect.center.y + 7), st.textWeak)
     r
 
@@ -291,9 +312,9 @@ extension (ui: Ui)
         ctx.requestRepaint()
       }
 
-  /** A right-aligned row of dialog actions, `primary` last. Returns which button was pressed (0 = cancel/secondary, 1 = primary). */
-  def dialogButtons(secondary: String, primary: String, danger: Boolean = false): Option[Int] =
-    var res: Option[Int] = None
+  /** A right-aligned row of dialog actions, `primary` last (red when `danger`); the button pressed this frame. */
+  def dialogButtons(secondary: String, primary: String, danger: Boolean = false): Option[DialogChoice] =
+    var res: Option[DialogChoice] = None
     ui.space(6)
     ui.horizontal { h =>
       val ctx = h.ctx
@@ -301,8 +322,8 @@ extension (ui: Ui)
       val pl = ctx.layout(primary, h.style.fontSize, weight = Weight.Medium)
       val total = sl.width + pl.width + 2 * (2 * h.style.buttonPadding.x + 8) + h.style.itemSpacing.x
       h.space(math.max(0, ui.availableWidth - total))
-      if h.button(secondary, ButtonKind.Default).clicked then res = Some(0)
-      if h.button(primary, if danger then ButtonKind.Danger else ButtonKind.Primary).clicked then res = Some(1)
+      if h.button(secondary).clicked then res = Some(DialogChoice.Secondary)
+      if h.button(primary, if danger then ButtonKind.Danger else ButtonKind.Primary).clicked then res = Some(DialogChoice.Primary)
     }
     res
 

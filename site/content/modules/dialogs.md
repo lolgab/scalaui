@@ -16,13 +16,13 @@ import scalaui.dialogs.Dialogs
 
 | Method | Description |
 |---|---|
-| `openFile(title = "Open", extensions = Nil): Option[String]` | file picker; `extensions` such as `Seq("png", "jpg")` filter the list |
-| `openDirectory(title = "Choose folder"): Option[String]` | folder picker |
-| `saveFile(title = "Save", suggestedName = ""): Option[String]` | save picker |
+| `openFile(title = "Open", extensions = Nil): Option[Path]` | file picker; `extensions` such as `Seq("png", "jpg")` filter the list |
+| `openDirectory(title = "Choose folder"): Option[Path]` | folder picker |
+| `saveFile(title = "Save", suggestedName = ""): Option[Path]` | save picker |
 | `message(title, message): Unit` | information box with an OK button |
 | `confirm(title, message): Boolean` | Yes/No question; true for Yes |
 
-All calls block until the dialog closes. File methods return `None` when cancelled.
+All calls block until the dialog closes. File methods return the chosen `java.nio.file.Path`, or `None` when cancelled.
 
 ## Platforms
 
@@ -42,7 +42,7 @@ val status = Var("")
 App.run("dialogs") { ui =>
   if ui.button("Open image…").clicked then
     Dialogs.openFile("Open image", Seq("png", "jpg", "webp")) match
-      case Some(path) => status.value = s"Opened $path"
+      case Some(path) => status.value = s"Opened ${path.getFileName}"
       case None => status.value = "Cancelled"
   if ui.button("Quit?").clicked && Dialogs.confirm("Quit", "Really quit?") then sys.exit(0)
   ui.label(status.value)

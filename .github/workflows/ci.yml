@@ -30,6 +30,12 @@ jobs:
 
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
+      # setup-sbt unzips the sbt download with `unzip`, which the Windows image lacks; it only works when its cache hits
+      # (never on a tag or the first PR run)
+      - name: unzip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: choco install unzip -y --no-progress
       - uses: sbt/setup-sbt@v1
 
       - name: Cache sbt and coursier
@@ -63,8 +69,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          # Scala Native needs clang/clang++ on PATH (the runner image normally ships LLVM)
-          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) { choco install llvm -y --no-progress }
+          # Scala Native needs clang/clang++ on PATH. The image's LLVM can be older than its MSVC standard library accepts
+          # (MSVC 14.52's STL wants Clang 22: "error STL1000: Unexpected compiler version"), so take the current release.
+          choco upgrade llvm -y --no-progress
           "C:\Program Files\LLVM\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
           clang --version
 
@@ -129,11 +136,209 @@ jobs:
           else cp "$d/scalaui-examples" "dist/scalaui-examples-$os"; fi
           ls -l dist
 
+      # each GPU backend must draw the frame (Direct3D on WARP: the runner has no GPU), checked on screen
+      - name: GPU backends (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: tools/win_backends.ps1 (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
+
+      # a UI Automation client (what screen readers use) reads and drives the example's accessibility tree
+      - name: UI Automation (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: powershell
+        run: tools/uia_check.ps1 (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
+
+      # the system theme switch and a file dragged in from another process (OLE drag and drop, the real mouse)
+      - name: Theme and file drop (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $exe = (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
+          tools/win_theme_check.ps1 $exe; if ($LASTEXITCODE -ne 0) { exit 1 }
+          tools/win_drop_check.ps1 $exe; if ($LASTEXITCODE -ne 0) { exit 1 }
+          tools/win_tray_check.ps1 $exe; if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # the native menu as the native UI Automation client (with Windows' own Win32 proxies) sees it
+      - name: UI Automation menu probe (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          clang++ tools/uia_menu_probe.cpp -o uia_menu_probe.exe -lole32 -loleaut32 -luser32
+          $exe = (Get-ChildItem dist/*.exe | Select-Object -First 1).FullName
+          $p = Start-Process -FilePath $exe -ArgumentList "smoke", "900" -PassThru -RedirectStandardOutput probe-smoke.txt
+          .\uia_menu_probe.exe
+          $code = $LASTEXITCODE
+          $p.WaitForExit()
+          Get-Content probe-smoke.txt | Select-String "MenuAction|smoke: done"
+          exit $code
+
+      - name: Screenshots (Windows)
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-shots
+          path: |
+            shot-*.png
+            smoke-*.txt
+          if-no-files-found: ignore
+
+      # the Accessibility API VoiceOver uses, against the native Cocoa window
+      - name: Accessibility (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          exe=$(ls dist/scalaui-examples-* | head -1)
+          "$exe" smoke 2000 > ax-smoke.txt 2>&1 &
+          swift tools/ax_check.swift; code=$?
+          wait
+          grep -E "smoke:   Access" ax-smoke.txt
+          grep -qF "AccessPress(0)" ax-smoke.txt && grep -qF "AccessSetSelection(1,0,2)" ax-smoke.txt || { echo "ax: FAIL the app did not get the actions"; exit 1; }
+          exit $code
+
       - uses: actions/upload-artifact@v4
         with:
           name: scalaui-examples-${{ matrix.os }}
           path: dist/*
           if-no-files-found: error
+
+  # One Cosmopolitan libc executable for every OS (tools/cosmo-build.sh), built once with scalino...
+  cosmo-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: lolgab/scalino/setup-scalino@main
+        with: { version: 0.0.40 }
+      - name: Build the APE
+        run: tools/cosmo-build.sh scalaui-demo.com --native-mode release-fast
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scalaui-demo-cosmo
+          path: scalaui-demo.com
+          if-no-files-found: error
+
+  # ...and the same file run on each OS: `demo smoke` opens a window, draws frames and round-trips the clipboard
+  cosmo-run:
+    needs: cosmo-build
+    name: cosmo (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15-intel: Cocoa through the helper process (MacHelperWindow); macos-latest: Cocoa in process
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: scalaui-demo-cosmo }
+      - uses: actions/checkout@v4
+        with: { path: src, sparse-checkout: tools }
+      - name: Smoke (Linux, X11 + lavapipe)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers libvulkan1 \
+            dbus dbus-x11 at-spi2-core python3-gi gir1.2-atspi-2.0
+          chmod +x scalaui-demo.com
+          SCALAUI_DEBUG=1 xvfb-run -a -s "-screen 0 1280x1024x24" sh ./scalaui-demo.com smoke 60
+      # Wayland: the same file as a client of a headless sway (wlroots); window, frame on screen, clipboard
+      - name: Wayland (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends sway wtype grim
+          src/tools/wayland_cosmo_check.sh ./scalaui-demo.com
+      # the title bar the window draws itself where the compositor does not (GNOME): drawn, dragged, closed
+      - name: Client-side decorations (Linux)
+        if: runner.os == 'Linux'
+        run: src/tools/wayland_csd_check.sh ./scalaui-demo.com
+      # AT-SPI (what Orca uses): the demo's tree, text interfaces, signals and actions, read by libatspi
+      - name: AT-SPI (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a -s "-screen 0 1280x1024x24" dbus-run-session -- bash -c '
+            /usr/libexec/at-spi-bus-launcher --launch-immediately >/dev/null 2>&1 &
+            sleep 2
+            sh ./scalaui-demo.com > demo.log 2>&1 &
+            sleep 8
+            timeout 120 python3 src/tools/atspi_check.py; rc=$?
+            tail -5 demo.log
+            exit $rc'
+      # the Orca screen reader itself: what it says while Tab moves through the demo
+      - name: Orca (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get install -y --no-install-recommends orca xdotool
+          src/tools/orca_check.sh ./scalaui-demo.com
+      # GNOME's and KDE's compositors (headless mutter, kwin_wayland --virtual)
+      - name: GNOME and KDE (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get install -y --no-install-recommends mutter kwin-wayland
+          src/tools/wayland_desktops_check.sh ./scalaui-demo.com
+      - name: Smoke (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          chmod +x scalaui-demo.com
+          SCALAUI_DEBUG=1 sh ./scalaui-demo.com smoke 60
+          # Intel: the helper's own input path (a click, Cmd+A, a composition, typed text, a menu item, VoiceOver
+          # actions) and its dialogs, each answered by the helper itself
+          if [ "$(uname -m)" = x86_64 ]; then
+            # (perl's alarm: a hang fails the step in 5 minutes instead of the job timeout)
+            SCALAUI_HELPER_SELFTEST=1 SCALAUI_SMOKE_DIALOGS=1 SCALAUI_DEBUG=1 perl -e 'alarm shift; exec @ARGV' 300 sh ./scalaui-demo.com smoke 120 2>&1 | grep -Ev "^mac helper (<-|->) [0-9]" | tee selftest.log
+            for e in "TextInput(héllo" "MenuAction(7)" "AccessPress(0)" "AccessSetSelection(1,0,2)" "dialog confirm true"; do
+              grep -qF "$e" selftest.log || { echo "missing: $e"; exit 1; }
+            done
+          fi
+      # the Accessibility API VoiceOver uses: the window's tree, a press and a text selection (on Intel: the helper's)
+      - name: Accessibility (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sh ./scalaui-demo.com smoke 2000 > ax-smoke.txt 2>&1 &
+          swift src/tools/ax_check.swift; code=$?
+          wait
+          grep -E "smoke:   Access" ax-smoke.txt
+          grep -qF "AccessPress(0)" ax-smoke.txt && grep -qF "AccessSetSelection(1,0,2)" ax-smoke.txt || { echo "ax: FAIL the app did not get the actions"; exit 1; }
+          exit $code
+      - name: Smoke (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:SCALAUI_DEBUG = "1"
+          $out = .\scalaui-demo.com smoke 60 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $out
+          if ($code -ne 0) { Write-Host ("smoke exit code: 0x{0:x8}" -f $code); exit 1 }
+      # each GPU backend must draw the frame (Direct3D on WARP: the runner has no GPU), checked on screen
+      - name: GPU backends (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: src/tools/win_backends.ps1 .\scalaui-demo.com
+      - name: UI Automation (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: powershell
+        run: src/tools/uia_check.ps1 .\scalaui-demo.com
+      - name: Theme and file drop (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          src/tools/win_theme_check.ps1 .\scalaui-demo.com; if ($LASTEXITCODE -ne 0) { exit 1 }
+          src/tools/win_drop_check.ps1 .\scalaui-demo.com; if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Tray icon (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: powershell
+        run: src/tools/win_tray_check.ps1 .\scalaui-demo.com
+      - name: IME (Windows)
+        if: always() && runner.os == 'Windows'
+        timeout-minutes: 15
+        shell: powershell
+        run: src/tools/win_ime_check.ps1 .\scalaui-demo.com
+      - name: Screenshots (Windows)
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cosmo-windows-shots
+          path: |
+            shot-*.png
+            smoke-*.txt
+          if-no-files-found: ignore
 
   site:
     runs-on: ubuntu-latest

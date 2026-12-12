@@ -4,24 +4,25 @@ import scalaui.color.Color
 import scalaui.geom.*
 import scalaui.window.{Key, Platform}
 
-/** A table column; `width` is the initial width (users resize by dragging the header border). */
-final case class Column(title: String, width: Double = 120, minWidth: Double = 40, sortable: Boolean = true)
+/** A column of a [[table]] over rows of type `R`: its header `title`, initial `width` (users resize it by dragging the
+  * header border), how a cell is drawn and, after [[sortBy]], how rows are ordered when its header is clicked:
+  * `Column[Order]("Amount", 110)((o, cell) => cell.label(o.amount.toString)).sortBy(_.amount)`.
+  */
+final class Column[R] private (val title: String, val width: Double, val minWidth: Double, val ordering: Option[Ordering[R]],
+    val cell: (R, Ui) => Unit):
+  /** This column, sortable by `key` (ascending first, a second click reverses). */
+  def sortBy[K](key: R => K)(using ord: Ordering[K]): Column[R] = new Column(title, width, minWidth, Some(ord.on(key)), cell)
 
-/** Table state the caller keeps: selected row, sort order and column widths. */
-final class TableState(columns: Seq[Column]):
-  var selected: Option[Int] = None
-  var sortColumn: Option[Int] = None
+object Column:
+  def apply[R](title: String, width: Double = 120, minWidth: Double = 40)(cell: (R, Ui) => Unit): Column[R] =
+    new Column(title, width, minWidth, None, cell)
+
+/** What a [[table]] remembers between frames: the selected row, the sort column (by title) and direction, column widths. */
+final class TableState[R]:
+  var selected: Option[R] = None
+  var sortedBy: Option[String] = None
   var ascending = true
-  val widths: Array[Double] = columns.map(_.width).toArray
-
-  /** Row indices ordered by the current sort column; `key(row, column)` extracts the sort key. */
-  def order[K](rows: Int)(key: (Int, Int) => K)(using ord: Ordering[K]): Vector[Int] =
-    val base = Vector.range(0, rows)
-    sortColumn match
-      case None => base
-      case Some(c) =>
-        val sorted = base.sortBy(r => key(r, c))(using ord)
-        if ascending then sorted else sorted.reverse
+  private[ui] val widths = scala.collection.mutable.HashMap.empty[String, Double]
 
 /** One data series of a [[Ui.plot]]. */
 final case class PlotSeries(name: String, points: Seq[(Double, Double)], color: Color, kind: PlotKind = PlotKind.Line)
@@ -36,102 +37,103 @@ extension (ui: Ui)
 
   // --- table ---
 
-  /** A scrollable table with a header, resizable and sortable columns, striped rows and keyboard selection. Only visible
-    * rows are asked for cells. The caller supplies row order (see [[TableState.order]]) by mapping row indices itself.
+  /** A scrollable table of `rows` with a header, resizable columns, sorting by the columns that have an ordering, striped
+    * rows and keyboard selection. Only the rows in view are drawn. A selection change by click reports `changed`.
     */
-  def table(state: TableState, columns: Seq[Column], rows: Int, height: Double, rowHeight: Double = 24)(cell: (Int, Int, Ui) => Unit): Response =
+  def table[R](rows: IndexedSeq[R], columns: Seq[Column[R]], state: TableState[R], height: Double, rowHeight: Double = 24): Response =
     val id = ui.nextId()
+    val ctx = ui.ctx; val st = ui.style
+    def widthOf(c: Column[R]) = state.widths.getOrElseUpdate(c.title, c.width)
+    val sorted: IndexedSeq[R] =
+      columns.find(c => state.sortedBy.contains(c.title)).flatMap(_.ordering) match
+        case Some(ord) => if state.ascending then rows.sorted(using ord) else rows.sorted(using ord.reverse)
+        case None => rows
+    val count = sorted.length
     val headerH = rowHeight
     val w = math.max(ui.availableWidth, 100.0)
     val outer = ui.allocate(w, height)
     val header = Rect(outer.x0, outer.y0, outer.x1, outer.y0 + headerH)
     val body = Rect(outer.x0, header.y1, outer.x1, outer.y1)
-    ui.ctx.canvas.fillRoundedRect(outer, ui.style.rounding, ui.style.inputBackground)
-    ui.ctx.canvas.strokeRect(outer, 1, ui.style.border)
+    ctx.canvas.fillRoundedRect(outer, st.rounding, st.inputBackground)
+    ctx.canvas.strokeRect(outer, 1, st.border)
 
     // header: titles, sort arrows, resize handles
-    ui.ctx.canvas.fillRect(header, ui.style.faint)
+    ctx.canvas.fillRect(header, st.faint)
     var x = outer.x0
-    columns.indices.foreach { c =>
-      val col = columns(c)
-      val cr = Rect(x, header.y0, x + state.widths(c), header.y1)
-      val hid = id + 100 + c
-      val r = ui.ctx.interact(cr.inflate(-3, 0).copy(x1 = cr.x1 - 6), hid)
-      if r.clicked && col.sortable then
-        if state.sortColumn.contains(c) then state.ascending = !state.ascending else { state.sortColumn = Some(c); state.ascending = true }
-      if r.hovered then ui.ctx.canvas.fillRect(cr, ui.style.widgetHover)
-      val l = ui.ctx.layout(col.title, ui.style.fontSize)
-      ui.ctx.pushClip(cr.inflate(-4, 0))
-      ui.ctx.paintText(l, Point(cr.x0 + 6, cr.y0 + (headerH - l.height) / 2), ui.style.textStrong)
-      ui.ctx.popClip()
-      if state.sortColumn.contains(c) then
+    for (col, c) <- columns.zipWithIndex do
+      val cw = widthOf(col)
+      val cr = Rect(x, header.y0, x + cw, header.y1)
+      val r = ctx.interact(cr.inflate(-3, 0).copy(x1 = cr.x1 - 6), id + 100 + c)
+      if r.clicked && col.ordering.isDefined then
+        if state.sortedBy.contains(col.title) then state.ascending = !state.ascending else { state.sortedBy = Some(col.title); state.ascending = true }
+      if r.hovered then ctx.canvas.fillRect(cr, st.widgetHover)
+      val l = ctx.layout(col.title, st.fontSize)
+      ctx.pushClip(cr.inflate(-4, 0))
+      ctx.paintText(l, Point(cr.x0 + 6, cr.y0 + (headerH - l.height) / 2), st.textStrong)
+      ctx.popClip()
+      if state.sortedBy.contains(col.title) then
         val ax = cr.x1 - 14; val ay = header.center.y
-        val up = state.ascending
-        ui.ctx.canvas.fillConvex(if up then Seq(Point(ax - 4, ay + 2), Point(ax + 4, ay + 2), Point(ax, ay - 3)) else Seq(Point(ax - 4, ay - 2), Point(ax + 4, ay - 2), Point(ax, ay + 3)), ui.style.text)
+        ctx.canvas.fillConvex(if state.ascending then Seq(Point(ax - 4, ay + 2), Point(ax + 4, ay + 2), Point(ax, ay - 3))
+          else Seq(Point(ax - 4, ay - 2), Point(ax + 4, ay - 2), Point(ax, ay + 3)), st.text)
       // resize handle on the right border
-      val handle = Rect(cr.x1 - 4, cr.y0, cr.x1 + 4, cr.y1)
-      val hr = ui.ctx.interact(handle, id + 200 + c, drag = true)
-      if hr.dragged then state.widths(c) = math.max(col.minWidth, state.widths(c) + hr.dragDelta.x)
-      ui.ctx.canvas.fillRect(Rect(cr.x1 - 1, cr.y0 + 3, cr.x1, cr.y1 - 3), if hr.hovered || hr.pressed then ui.style.borderHover else ui.style.border)
-      x += state.widths(c)
-    }
-    ui.ctx.canvas.fillRect(Rect(outer.x0, header.y1 - 1, outer.x1, header.y1), ui.style.border)
+      val hr = ctx.interact(Rect(cr.x1 - 4, cr.y0, cr.x1 + 4, cr.y1), id + 200 + c, drag = true)
+      if hr.dragged then state.widths(col.title) = math.max(col.minWidth, cw + hr.dragDelta.x)
+      ctx.canvas.fillRect(Rect(cr.x1 - 1, cr.y0 + 3, cr.x1, cr.y1 - 3), if hr.hovered || hr.pressed then st.borderHover else st.border)
+      x += cw
+    ctx.canvas.fillRect(Rect(outer.x0, header.y1 - 1, outer.x1, header.y1), st.border)
 
-    // body: virtualised rows
-    val contentH = rows * rowHeight
+    // body: only the rows in view
+    val contentH = count * rowHeight
     val maxScroll = math.max(0.0, contentH - body.height)
-    var off = ui.ctx.numbers.getOrElse(id + 1, 0.0).max(0).min(maxScroll)
-    val br = ui.ctx.interact(body, id)
-    ui.ctx.registerFocus(id)
-    if br.hovered then off = (off - ui.ctx.input.scroll.y).max(0).min(maxScroll)
-    // keyboard navigation while focused
-    if ui.ctx.focusId == id then
-      ui.ctx.input.keys.foreach { k =>
-        val cur = state.selected.getOrElse(-1)
+    var off = ctx.numbers.getOrElse(id + 1, 0.0).max(0).min(maxScroll)
+    val br = ctx.interact(body, id)
+    ctx.registerFocus(id)
+    if br.hovered then off = (off - ctx.input.scroll.y).max(0).min(maxScroll)
+    var selIndex = state.selected.fold(-1)(sorted.indexOf)
+    if ctx.focusId == id && count > 0 then
+      ctx.input.keys.foreach { k =>
         k.key match
-          case Key.Down => state.selected = Some((cur + 1).min(rows - 1).max(0))
-          case Key.Up => state.selected = Some((cur - 1).max(0).min(rows - 1))
-          case Key.Home => state.selected = Some(0)
-          case Key.End => state.selected = Some(rows - 1)
+          case Key.Down => selIndex = (selIndex + 1).min(count - 1).max(0)
+          case Key.Up => selIndex = (selIndex - 1).max(0).min(count - 1)
+          case Key.Home => selIndex = 0
+          case Key.End => selIndex = count - 1
           case _ => ()
-        state.selected.foreach { s =>
-          val top = s * rowHeight; val bot = top + rowHeight
+        if selIndex >= 0 then
+          state.selected = Some(sorted(selIndex))
+          val top = selIndex * rowHeight; val bot = top + rowHeight
           if top < off then off = top else if bot > off + body.height then off = bot - body.height
-        }
       }
-    ui.ctx.numbers(id + 1) = off
-    ui.ctx.pushClip(body)
+    ctx.numbers(id + 1) = off
+    ctx.pushClip(body)
     val first = math.max(0, (off / rowHeight).toInt)
-    val last = math.min(rows - 1, ((off + body.height) / rowHeight).toInt)
-    var clickedRow = -1
+    val last = math.min(count - 1, ((off + body.height) / rowHeight).toInt)
+    var clicked = -1
     var row = first
     while row <= last do
       val ry = body.y0 + row * rowHeight - off
       val rr = Rect(body.x0, ry, body.x1 - (if maxScroll > 0 then 8 else 0), ry + rowHeight)
-      val sel = state.selected.contains(row)
-      val hov = ui.ctx.hoverable(rr.intersect(body), id + 1000 + row)
-      if sel then ui.ctx.canvas.fillRect(rr, ui.style.checked)
-      else if hov then ui.ctx.canvas.fillRect(rr, ui.style.widgetHover.withAlpha(0.5f))
-      else if row % 2 == 1 then ui.ctx.canvas.fillRect(rr, ui.style.faint)
-      if hov && ui.ctx.input.pressed then clickedRow = row
+      val sel = row == selIndex
+      val hov = ctx.hoverable(rr.intersect(body), id + 1000 + row)
+      if sel then ctx.canvas.fillRect(rr, st.checked)
+      else if hov then ctx.canvas.fillRect(rr, st.widgetHover.withAlpha(0.5f))
+      else if row % 2 == 1 then ctx.canvas.fillRect(rr, st.faint)
+      if hov && ctx.input.pressed then clicked = row
       var cx = body.x0
-      columns.indices.foreach { c =>
-        val cr = Rect(cx, ry, cx + state.widths(c), ry + rowHeight)
-        ui.ctx.pushClip(cr)
-        val cu = ui.child(cr.inflate(-6, -1), false)
-        cell(row, c, cu)
-        ui.ctx.popClip()
-        cx += state.widths(c)
-      }
+      for col <- columns do
+        val cr = Rect(cx, ry, cx + widthOf(col), ry + rowHeight)
+        ctx.pushClip(cr)
+        col.cell(sorted(row), ui.child(cr.inflate(-6, -1), false))
+        ctx.popClip()
+        cx += widthOf(col)
       row += 1
-    if clickedRow >= 0 then { state.selected = Some(clickedRow); ui.ctx.focusId = id; ui.ctx.focusClaimed = true }
-    ui.ctx.popClip()
+    if clicked >= 0 then { state.selected = Some(sorted(clicked)); ctx.focusId = id; ctx.focusClaimed = true }
+    ctx.popClip()
     if maxScroll > 0 then
       val thumbH = math.max(20, body.height * body.height / contentH)
       val ty = body.y0 + (off / maxScroll) * (body.height - thumbH)
-      ui.ctx.canvas.fillRoundedRect(Rect(body.x1 - 7, ty, body.x1 - 2, ty + thumbH), 2.5, ui.style.widgetHover)
-    if ui.ctx.focusId == id then ui.ctx.canvas.strokeRect(outer, 1, ui.style.accentBright)
-    br.copy(rect = outer, changed = clickedRow >= 0)
+      ctx.canvas.fillRoundedRect(Rect(body.x1 - 7, ty, body.x1 - 2, ty + thumbH), 2.5, st.widgetHover)
+    if ctx.focusId == id then ctx.canvas.strokeRect(outer, 1, st.accentBright)
+    br.copy(rect = outer, changed = clicked >= 0)
 
   // --- tree ---
 
@@ -188,7 +190,8 @@ extension (ui: Ui)
       if x1 - x0 < 1e-12 then { x0 -= 1; x1 += 1 }
       if y1 - y0 < 1e-12 then { y0 -= 1; y1 += 1 }
       val px = (x1 - x0) * 0.04; val py = (y1 - y0) * 0.06
-      Rect(x0 - px, y0 - py, x1 + px, y1 + py)
+      val legendRoom = if series.length > 1 then (y1 - y0) * 0.16 else 0.0 // the legend sits top right: keep data below it
+      Rect(x0 - px, y0 - py, x1 + px, y1 + py + legendRoom)
     var view = state.view.getOrElse(auto)
     val marginL = 46.0; val marginB = if xLabel.nonEmpty then 38.0 else 24.0; val marginT = 8.0; val marginR = 10.0
     val area = Rect(rect.x0 + marginL, rect.y0 + marginT, rect.x1 - marginR, rect.y1 - marginB)
@@ -276,7 +279,7 @@ extension (ui: Ui)
   /** Makes `rect` a drag source. While dragged (past a small threshold) `payload` is available to [[dropTarget]]s and a
     * ghost of `ghost` text follows the pointer. Returns the interaction state of the rect.
     */
-  def draggable(rect: Rect, payload: Any, ghost: String = ""): Response =
+  def draggable[T](rect: Rect, payload: T, ghost: String = ""): Response =
     val id = ui.nextId()
     val r = ui.ctx.interact(rect, id, drag = true)
     if r.pressed then
@@ -295,9 +298,10 @@ extension (ui: Ui)
         }
     r
 
-  /** A drop zone: highlights while an acceptable payload hovers it and returns the payload on the frame it is released over it. */
-  def dropTarget(rect: Rect)(accept: Any => Boolean = _ => true): Option[Any] =
-    ui.ctx.dragPayload.filter(accept).flatMap { p =>
+  /** A drop zone for payloads of type `T` (that `accept` takes): highlights while one hovers it and returns it on the frame
+    * it is released over the zone. */
+  def dropTarget[T](rect: Rect)(accept: T => Boolean = (_: T) => true)(using tag: scala.reflect.ClassTag[T]): Option[T] =
+    ui.ctx.dragPayload.collect { case tag(p) => p }.filter(accept).flatMap { p =>
       val over = ui.ctx.input.mouse.exists(rect.contains)
       if over then ui.ctx.canvas.strokeRect(rect.inflate(1, 1), 2, ui.style.accentBright)
       if over && ui.ctx.input.released then Some(p) else None
@@ -316,15 +320,15 @@ extension (ui: Ui)
     val t = ui.ctx.animate(id, if value.value then 1.0 else 0.0, 0.1)
     val track = Rect(rect.x0, rect.center.y - sw.height / 2, rect.x0 + sw.width, rect.center.y + sw.height / 2)
     val h = ui.ctx.hoverAmount(id, r.hovered)
-    val off = Style.mix(ui.style.borderStrong, ui.style.borderHover, h)
-    ui.ctx.canvas.fillRoundedRect(track, sw.height / 2, Style.mix(off, ui.style.accent, t))
+    val off = ui.style.borderStrong.mix(ui.style.borderHover, h)
+    ui.ctx.canvas.fillRoundedRect(track, sw.height / 2, off.mix(ui.style.accent, t))
     val knob = if t > 0.5 then ui.style.onAccent else (if ui.style.dark then Color.rgb8(232, 232, 236) else Color.White)
     ui.ctx.canvas.fillCircle(Point(track.x0 + 9 + t * (sw.width - 18), track.center.y), 6.5, knob)
     if label.nonEmpty then ui.ctx.paintText(l, Point(track.x1 + 8, rect.y0 + (rect.height - l.height) / 2), ui.style.text)
     r
 
   /** An indeterminate activity spinner. */
-  def spinner(diameter: Double = 18): Unit =
+  def spinner(diameter: Double = 18): Response =
     val rect = ui.allocate(diameter, diameter)
     val c = rect.center; val rad = diameter / 2 - 2
     val t = ui.ctx.time * 1.6
@@ -334,6 +338,7 @@ extension (ui: Ui)
       ui.ctx.canvas.fillCircle(Point(c.x + rad * math.cos(a), c.y + rad * math.sin(a)), 1.7, ui.style.text.withAlpha((0.2 + 0.8 * (1 - fade)).toFloat))
     }
     ui.ctx.requestRepaint()
+    Response(rect)
 
   /** A text link that opens `url` in the default browser when clicked. */
   def hyperlink(text: String, url: String): Response =
@@ -341,7 +346,7 @@ extension (ui: Ui)
     val rect = ui.allocate(l.width, l.height)
     val r = ui.ctx.interact(rect, ui.nextId(), focusable = true)
     if r.hovered then ui.ctx.cursorIcon = scalaui.window.CursorIcon.Pointer
-    val col = if r.hovered then Style.mix(ui.style.accentBright, ui.style.textStrong, 0.3) else ui.style.accentBright
+    val col = if r.hovered then ui.style.accentBright.mix(ui.style.textStrong, 0.3) else ui.style.accentBright
     ui.ctx.paintText(l, rect.origin, col)
     ui.ctx.canvas.fillRect(Rect(rect.x0, rect.y1 - 1, rect.x1, rect.y1), col)
     ui.ctx.access(scalaui.window.AccessRole.Link, text, rect, value = url)
@@ -360,7 +365,7 @@ extension (ui: Ui)
     r
 
   /** A horizontal rule with a centered caption. */
-  def separatorLabel(text: String): Unit =
+  def separatorLabel(text: String): Response =
     val l = ui.ctx.layout(text, ui.style.fontSize - 1)
     val rect = ui.allocate(ui.availableWidth, l.height + 4)
     val y = rect.center.y
@@ -369,3 +374,4 @@ extension (ui: Ui)
     ui.ctx.canvas.fillRect(Rect(rect.x0, y, x0 - gap, y + 1), ui.style.border)
     ui.ctx.canvas.fillRect(Rect(x0 + l.width + gap, y, rect.x1, y + 1), ui.style.border)
     ui.ctx.paintText(l, Point(x0, rect.y0 + 2), ui.style.textWeak)
+    Response(rect)
