@@ -205,4 +205,52 @@ void scalaui_uia_free(void *p) { (void)p; }
 void scalaui_uia_text_event(void *hwnd, int index, int kind) { (void)hwnd; (void)index; (void)kind; }
 void scalaui_uia_focus_changed(void *hwnd, int index) { (void)hwnd; (void)index; }
 #endif
+
+// ---- crash trace (SCALAUI_CRASH_TRACE=1): the faulting pc and the frame-pointer chain, for llvm-symbolizer ----
+#include <signal.h>
+#include <ucontext.h>
+#include <unistd.h>
+
+static void trace_hex(const char *label, unsigned long v) {
+  char buf[48]; int n = 0;
+  while (*label) buf[n++] = *label++;
+  buf[n++] = '0'; buf[n++] = 'x';
+  for (int i = 60; i >= 0; i -= 4) buf[n++] = "0123456789abcdef"[(v >> i) & 15];
+  buf[n++] = '\n';
+  write(2, buf, n);
+}
+
+static void trace_handler(int sig, siginfo_t *si, void *ctx) {
+  ucontext_t *uc = (ucontext_t *)ctx;
+  trace_hex("crash-trace: signal ", (unsigned long)sig);
+  trace_hex("crash-trace: addr ", (unsigned long)si->si_addr);
+#ifdef __aarch64__
+  unsigned long pc = uc->uc_mcontext.pc, lr = uc->uc_mcontext.regs[30], fp = uc->uc_mcontext.regs[29];
+  trace_hex("crash-trace: x28 ", uc->uc_mcontext.regs[28]);
+#else
+  unsigned long pc = uc->uc_mcontext.rip, lr = 0, fp = uc->uc_mcontext.rbp;
+#endif
+  trace_hex("crash-trace: pc ", pc);
+  trace_hex("crash-trace: lr ", lr);
+  for (int i = 0; i < 64 && fp && (fp & 7) == 0; i++) {
+    unsigned long next = ((unsigned long *)fp)[0], ret = ((unsigned long *)fp)[1];
+    trace_hex("crash-trace: frame ", ret);
+    if (next <= fp) break;
+    fp = next;
+  }
+  _exit(99);
+}
+
+/** Replaces the handlers of fatal signals with one that prints where the fault happened (debugging aid). */
+void scalaui_cosmo_crash_trace(void) {
+  static char altstack[65536];
+  stack_t ss = {0}; ss.ss_sp = altstack; ss.ss_size = sizeof altstack;
+  sigaltstack(&ss, 0);
+  struct sigaction sa = {0};
+  sa.sa_sigaction = trace_handler;
+  sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+  sigemptyset(&sa.sa_mask);
+  int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE};
+  for (unsigned i = 0; i < sizeof sigs / sizeof *sigs; i++) sigaction(sigs[i], &sa, 0);
+}
 #endif // __COSMOPOLITAN__

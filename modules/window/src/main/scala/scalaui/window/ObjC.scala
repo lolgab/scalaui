@@ -102,7 +102,12 @@ private[scalaui] object Frameworks:
   private lazy val fCFData = CFuncPtr.fromPtr[CFuncPtr3[Id, Ptr[Byte], CLongLong, Id]](sym("CFDataCreate"))
   private lazy val fProvider = CFuncPtr.fromPtr[CFuncPtr1[Id, Id]](sym("CGDataProviderCreateWithCFData"))
   private lazy val fProviderData = CFuncPtr.fromPtr[CFuncPtr4[Ptr[Byte], Ptr[Byte], CSize, Ptr[Byte], Id]](sym("CGDataProviderCreateWithData"))
-  private lazy val fImage = CFuncPtr.fromPtr[CFuncPtr11[CSize, CSize, CSize, CSize, CSize, Id, CUnsignedInt, Id, Ptr[CDouble], CChar, CInt, Id]](sym("CGImageCreate"))
+  // CGImageCreate's last three parameters go on the stack. Apple's arm64 ABI packs stack arguments by size
+  // (decode at 0, the bool shouldInterpolate at 8, the int intent at 12), while Cosmopolitan code gives each one an
+  // 8-byte slot (intent at 16), so CoreGraphics read the intent from the bool's unused upper bytes: garbage in
+  // optimized builds, and an invalid color conversion that crashed while the layer drew. One 8-byte argument holding
+  // both puts them where Apple's ABI expects them under either convention.
+  private lazy val fImage = CFuncPtr.fromPtr[CFuncPtr10[CSize, CSize, CSize, CSize, CSize, Id, CUnsignedInt, Id, Ptr[CDouble], CLongLong, Id]](sym("CGImageCreate"))
   private lazy val fRelease = CFuncPtr.fromPtr[CFuncPtr1[Id, Unit]](sym("CFRelease"))
   private lazy val fDevice = CFuncPtr.fromPtr[CFuncPtr0[Id]](sym("MTLCreateSystemDefaultDevice"))
   def CGColorSpaceCreateDeviceRGB(): Id = fColorSpace()
@@ -111,7 +116,8 @@ private[scalaui] object Frameworks:
   /** A provider over caller-owned memory (no copy, no release callback): the memory must outlive every image made from it. */
   def CGDataProviderCreateWithData(data: Ptr[Byte], size: CSize): Id = fProviderData(null, data, size, null)
   def CGImageCreate(w: CSize, h: CSize, bpc: CSize, bpp: CSize, bpr: CSize, space: Id, info: CUnsignedInt, provider: Id,
-      decode: Ptr[CDouble], interpolate: CChar, intent: CInt): Id = fImage(w, h, bpc, bpp, bpr, space, info, provider, decode, interpolate, intent)
+      decode: Ptr[CDouble], interpolate: CChar, intent: CInt): Id =
+    fImage(w, h, bpc, bpp, bpr, space, info, provider, decode, (interpolate & 0xff).toLong | (intent.toLong << 32))
   def CFRelease(o: Id): Unit = fRelease(o)
   def MTLCreateSystemDefaultDevice(): Id = Native.blocking(fDevice()) // enumerates GPUs: can take a while the first time
 
