@@ -66,7 +66,7 @@ Native Windows and Linux binaries are normally built on their own OS (see the CI
 
 ## One binary for every OS (Cosmopolitan libc)
 
-[scalino](https://github.com/lolgab/scalino) (0.0.39 or later) links Scala Native programs against [Cosmopolitan libc](https://github.com/jart/cosmopolitan) with `--native-target-triple cosmo`: one file, an [Actually Portable Executable](https://justine.lol/ape.html), that runs on Linux, macOS and Windows, on x86_64 and ARM64. scalaui apps can be built that way:
+[scalino](https://github.com/lolgab/scalino) (0.0.40 or later) links Scala Native programs against [Cosmopolitan libc](https://github.com/jart/cosmopolitan) with `--native-target-triple cosmo`: one file, an [Actually Portable Executable](https://justine.lol/ape.html), that runs on Linux, macOS and Windows, on x86_64 and ARM64. scalaui apps can be built that way:
 
 ```bash
 tools/cosmo-build.sh scalaui-demo.com --native-mode release-fast   # the examples, from this checkout

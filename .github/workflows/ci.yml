@@ -207,6 +207,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: lolgab/scalino/setup-scalino@main
+        with: { version: 0.0.40 }
       - name: Build the APE
         run: tools/cosmo-build.sh scalaui-demo.com --native-mode release-fast
       - uses: actions/upload-artifact@v4
