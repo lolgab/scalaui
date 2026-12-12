@@ -1,6 +1,6 @@
 package scalaui.window
 
-import scala.scalanative.unsafe.Ptr
+import scala.scalanative.unsafe.{Ptr, extern}
 
 enum MouseButton:
   case Left, Right, Other
@@ -127,6 +127,8 @@ object Window:
     // link-time checks keep other platforms' bindings out of native binaries; a Cosmopolitan build picks at run time
     import scala.scalanative.meta.LinktimeInfo
     if LinktimeInfo.isMac || LinktimeInfo.isWindows || LinktimeInfo.isLinux || LinktimeInfo.isFreeBSD || Os.isCosmo then
+      if Os.isCosmo then
+        if sys.env.get("SCALAUI_CRASH_TRACE").exists(v => v.nonEmpty && v != "0") then CosmoTrace.scalaui_cosmo_crash_trace()
       Os.byOs(CocoaWindow(title, width, height), Win32Window(title, width, height), unixWindow(title, width, height))
     else throw new UnsupportedOperationException("window backend not implemented for this OS yet")
 
@@ -172,3 +174,7 @@ private[window] final class DirtyTracker(n: Int):
     val p = pend(i); val r = (p(0), p(1), p(2), p(3))
     p(0) = 0; p(1) = 0; p(2) = 0; p(3) = 0
     r
+
+/** `SCALAUI_CRASH_TRACE=1` in Cosmopolitan builds: fatal signals print the faulting pc and frame chain (scalaui_cosmo.c). */
+@extern private object CosmoTrace:
+  def scalaui_cosmo_crash_trace(): Unit = extern

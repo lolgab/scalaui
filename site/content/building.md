@@ -121,6 +121,7 @@ Read at run time by the binary unless noted.
 | `SCALAUI_RELEASE` | **Build time.** `1` links in release-fast mode (used by CI). |
 | `SCALAUI_WIN_CROSS` | **Build time.** Mingw sysroot for the Windows cross-build. |
 | `SCALAUI_DEBUG` | Print backend choice, per-frame timings and backend fallbacks to stderr. |
+| `SCALAUI_CRASH_TRACE` | Cosmopolitan builds: `1` makes a crash (SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE) print the faulting address, pc and frame-pointer chain to stderr. Symbolize the frames with `llvm-symbolizer --obj=<the linked ELF>` (scalino leaves it under `.scalino-build/<main>/link/<triple>/`) and the system ones with `atos -p <a running process that loaded the same frameworks>`. |
 | `SCALAUI_SCALE` | Override the UI scale factor on X11 and Wayland. |
 | `SCALAUI_ATSPI` | `0` disables the AT-SPI accessibility bridge on Linux. |
 | `SCALAUI_VULKAN_VALIDATION` | Enable `VK_LAYER_KHRONOS_validation` for the Vulkan backend (any value except `0`). |
