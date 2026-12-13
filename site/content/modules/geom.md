@@ -6,7 +6,7 @@ description: Points, vectors, sizes, rectangles and affine transforms.
 ---
 # geom
 
-`scalaui.geom` is the 2D geometry vocabulary every other module speaks (the equivalent of kurbo). All types are immutable case classes of `Double`s. It has no dependencies.
+`scalaui.geom` holds the 2D geometry types the other modules share (the role of kurbo in Rust). All types are immutable case classes of `Double`s. No dependencies.
 
 ```scala
 import scalaui.geom.*
@@ -34,8 +34,8 @@ assert(r.contains(Point(50, 30)))
 val grown = r.inflate(5, 5)                      // Rect(5, 5, 115, 65)
 
 val m = Affine.translate(Vec2(100, 0)) * Affine.rotate(math.Pi / 2)
-val p = m(Point(1, 0))                           // rotated, then moved
-val back = m.inverse(p)
+val p = m(Point(1, 0))                           // Point(100, 1): rotated, then moved
+val back = m.inverse(p)                          // Point(1, 0)
 
 val d = Point(3, 4) - Point(0, 0)                // Vec2(3, 4)
 println(d.length)                                // 5.0

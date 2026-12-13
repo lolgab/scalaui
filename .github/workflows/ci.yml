@@ -99,7 +99,7 @@ jobs:
               tools/ci-test.sh'
 
       # Windows runs the full window (Win32), Vulkan/D3D11/D3D12 and UIA tests on a real desktop session. The runner has
-      # no GPU, so D3D12 goes through WARP. These code paths have never run on real Windows before this job.
+      # no GPU, so D3D12 goes through WARP.
       - name: Test (Windows)
         if: runner.os == 'Windows'
         env:

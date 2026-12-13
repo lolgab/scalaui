@@ -6,7 +6,7 @@ description: Read and write the zip and XML Open Packaging Convention container 
 ---
 # docx
 
-`scalaui.docx` reads and writes the **package container** behind `.docx` files: a zip archive of XML and binary parts (the role of quick-xml, zip and cfb for this purpose). It is deliberately small: there is no document model, no styles and no layout. Depends on [geom](geom.md) and [deflate](deflate.md), plus `scala-xml` 2.4.0 and `jsoniter-scala-core`.
+`scalaui.docx` reads and writes the package container behind `.docx`, `.xlsx` and `.pptx` files: a zip archive of XML and binary parts. It has no document model, styles or layout; you work with the parts directly. Depends on [geom](geom.md), [deflate](deflate.md) and xmlstub, plus `scala-xml` 2.4.0 and `jsoniter-scala-core`.
 
 ```scala
 import scalaui.docx.Package
@@ -20,15 +20,16 @@ final class Package(val parts: mutable.LinkedHashMap[String, Array[Byte]]):
   def toBytes: Array[Byte]                         // write the archive
 
 object Package:
-  def read(bytes: Array[Byte]): Package            // read a .docx / .xlsx / .pptx style archive
+  def read(bytes: Array[Byte]): Package            // read a .docx, .xlsx or .pptx archive
 ```
 
-`parts` maps part names (such as `word/document.xml`) to their bytes, in archive order, and is mutable so you can replace or add parts before calling `toBytes`.
+`parts` maps part names (such as `word/document.xml`) to their bytes, in archive order. It is mutable: replace or add parts, then call `toBytes`.
 
-## Notes
+## Limits
 
-- XML is parsed with scala-xml's pure-Scala `ConstructingParser`. The default SAX loader (`XML.load`) does not link on Scala Native. External entities are refused: the module ships a stub `java.net.URL` whose `openStream` throws.
-- Zip containers are read and written by `Package` itself on top of [deflate](deflate.md): methods stored and deflate, UTF-8 names, CRC-32 checked on read, no Zip64, no encryption. No zlib is linked.
+- XML is parsed with scala-xml's `ConstructingParser`, because the SAX loader (`XML.load`) does not exist on Scala Native. External entities are refused: the xmlstub module's `java.net.URL` throws from `openStream`.
+- The zip reader and writer are in `Package`, on top of [deflate](deflate.md): stored and deflate methods, UTF-8 names, CRC-32 checked on read. No Zip64 (archives over 4 GB or 65,535 entries) and no encryption.
+- Legacy binary `.doc` files (OLE compound files) are not supported.
 
 ## Example
 
@@ -36,12 +37,13 @@ object Package:
 import scalaui.docx.Package
 import java.nio.file.{Files, Paths}
 
-val pkg = Package.read(Files.readAllBytes(Paths.get("letter.docx")))
-println(pkg.parts.keys.mkString("\n"))
+@main def docxText(): Unit =
+  val pkg = Package.read(Files.readAllBytes(Paths.get("letter.docx")))
+  println(pkg.parts.keys.mkString("\n"))
 
-val doc = pkg.xml("word/document.xml").get
-val text = (doc \\ "t").map(_.text).mkString
+  val doc = pkg.xml("word/document.xml").get
+  println((doc \\ "t").map(_.text).mkString)   // the text runs, concatenated
 
-pkg.parts("docProps/app.xml") = "<Properties/>".getBytes("UTF-8")
-Files.write(Paths.get("out.docx"), pkg.toBytes)
+  pkg.parts("docProps/app.xml") = "<Properties/>".getBytes("UTF-8")
+  Files.write(Paths.get("out.docx"), pkg.toBytes)
 ```

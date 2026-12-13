@@ -6,7 +6,7 @@ description: Read and write PNG, JPEG, BMP, GIF, TIFF and WebP images.
 ---
 # codecs
 
-`scalaui.codecs` decodes and encodes common image formats in pure Scala (the role of `image` and `zune-jpeg`). Decoders are checked against fixtures produced with ImageMagick, libwebp and libjpeg; the VP8 lossy decoder is a bit-exact port of libwebp's. Depends on [color](color.md) and [deflate](deflate.md).
+`scalaui.codecs` decodes and encodes PNG, JPEG, BMP, GIF, TIFF and WebP in Scala, with no C libraries (the role of `image` and `zune-jpeg` in Rust). The tests compare decoders with fixtures made by ImageMagick, libwebp and libjpeg (`tools/gen_image_fixtures.sh`); the VP8 lossy decoder is a port of libwebp's and matches it bit for bit. Depends on [color](color.md) and [deflate](deflate.md).
 
 ```scala
 import scalaui.codecs.*
@@ -20,12 +20,12 @@ final case class Image(width: Int, height: Int, rgba: Array[Byte])   // straight
 
 | Member | Description |
 |---|---|
-| `Image.decode(data)` | sniffs the header and decodes any supported format |
+| `Image.decode(data)` | detects the format from the header and decodes it |
 | `Image.decodeAnimation(data): Animation` | frames of GIF or animated WebP; other formats give one frame |
-| `Image.encode(img, format, quality = 90): Array[Byte]` | `quality` (1..100) applies to JPEG only |
+| `Image.encode(img, format, quality = 90): Array[Byte]` | `quality` (1 to 100) applies to JPEG only; WebP output is lossless |
 | `Image.iccProfile(data): Option[Array[Byte]]` | embedded ICC profile of a PNG, JPEG or WebP; parse with `cms.Profile.parse` |
-| `Image.fromPremultiplied(w, h, bytes)` | build from premultiplied pixels (GPU layout) |
-| `img.premultiplied` | premultiplied copy, the texture layout |
+| `Image.fromPremultiplied(w, h, bytes)` | build from premultiplied pixels (the texture layout) |
+| `img.premultiplied` | premultiplied copy, for `GpuBackend.createTexture` |
 | `img.pixel(x, y)` | packed `0xRRGGBBAA` |
 
 `ImageFormat` is `Png`, `Jpeg`, `Bmp`, `Gif`, `Tiff` or `Webp`. `Animation(width, height, frames: Vector[AnimationFrame], loopCount)` holds fully composited frames with `delayMs`. Decoders throw `ImageFormatException` on bad input.
@@ -49,16 +49,15 @@ Each object also has `matches(bytes): Boolean` to check the signature.
 import scalaui.codecs.*
 import java.nio.file.{Files, Paths}
 
-val img = Image.decode(Files.readAllBytes(Paths.get("photo.webp")))
-println(s"${img.width}x${img.height}")
+@main def convert(): Unit =
+  val img = Image.decode(Files.readAllBytes(Paths.get("photo.webp")))
+  println(s"${img.width}x${img.height}")
 
-Files.write(Paths.get("photo.png"), Image.encode(img, ImageFormat.Png))
-Files.write(Paths.get("photo.jpg"), Image.encode(img, ImageFormat.Jpeg, quality = 85))
+  Files.write(Paths.get("photo.png"), Image.encode(img, ImageFormat.Png))
+  Files.write(Paths.get("photo.jpg"), Image.encode(img, ImageFormat.Jpeg, quality = 85))
 
-val anim = Image.decodeAnimation(Files.readAllBytes(Paths.get("loop.gif")))
-anim.frames.foreach(f => println(s"frame ${f.image.width}x${f.image.height} for ${f.delayMs} ms"))
+  val anim = Image.decodeAnimation(Files.readAllBytes(Paths.get("loop.gif")))
+  anim.frames.foreach(f => println(s"frame ${f.image.width}x${f.image.height} for ${f.delayMs} ms"))
 ```
 
-::: note
-Upload an image as a GPU texture with `ui.ctx.texture(img)` or `backend.createTexture(img.width, img.height, img.premultiplied)`: textures are premultiplied.
-:::
+To show an image, upload it as a texture with `ui.ctx.texture(img)` or `backend.createTexture(img.width, img.height, img.premultiplied)`; textures are premultiplied.

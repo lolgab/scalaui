@@ -6,7 +6,7 @@ description: sRGB colors with float channels, premultiplied compositing and HSV.
 ---
 # color
 
-`scalaui.color` provides the `Color` type used by every drawing API. Depends on [geom](geom.md). For ICC profile conversion see [cms](cms.md).
+`scalaui.color` provides the `Color` type that every drawing API takes, and `PremulColor` for compositing. Depends on [geom](geom.md). For ICC profile conversion see [cms](cms.md).
 
 ```scala
 import scalaui.color.*
@@ -53,7 +53,7 @@ val over = translucent.premultiplied.over(Color.White.premultiplied).unpremultip
 val (h, s, v) = orange.hsv
 val shifted = Color.fromHsv((h + 30) % 360, s, v)
 
-val parsed = Color.hex("#7a5cff")      // Some(Color(...))
-val halfway = orange.mix(Color.White, 0.5)
+val parsed = Color.hex("#7a5cff")      // Some(Color(0.478, 0.361, 1.0, 1.0))
+val halfway = orange.mix(Color.White, 0.5)   // Color(1.0, 0.775, 0.5, 1.0)
 val lin = Color.srgbToLinear(0.5f)     // ~0.214
 ```
