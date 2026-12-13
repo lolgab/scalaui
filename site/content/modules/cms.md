@@ -6,7 +6,7 @@ description: ICC profile parsing and color transforms between profiles.
 ---
 # cms
 
-`scalaui.cms` is the color-management module (the `cms` half of the Rust `color / cms` pair): it parses ICC profiles (v2 and v4) and converts colors and pixel buffers between them. Depends on [color](color.md) and [geom](geom.md). Image conversion helpers live in [imaging](imaging.md) (`ColorManagement`), and `codecs` can extract the embedded profile from an image.
+`scalaui.cms` parses ICC profiles (v2 and v4) and converts colors and pixel buffers between them. Depends on [color](color.md) and [geom](geom.md). Image conversion helpers are in [imaging](imaging.md) (`ColorManagement`), and [codecs](codecs.md) extracts the embedded profile from an image (`Image.iccProfile`).
 
 ```scala
 import scalaui.cms.*
@@ -23,14 +23,14 @@ p.version                                 // (major, minor)
 p.description                             // Option[String] from the desc tag
 p.whitePoint; p.blackPoint; p.chad
 p.hasTag("rXYZ"); p.tags; p.tag("desc")   // raw tag access
-p.canInput(); p.canOutput()               // can it convert device -> PCS / PCS -> device
-p.toXyz(Array(r, g, b))                   // device values to PCS XYZ (D50)
-p.fromXyz(x, y, z)                        // PCS XYZ to device values
+p.canInput(); p.canOutput()               // can it convert device -> PCS / PCS -> device (per Intent)
+p.toXyz(Array(0.5, 0.2, 0.1))             // device values to PCS XYZ (D50)
+p.fromXyz(0.3, 0.3, 0.2)                  // PCS XYZ to device values
 ```
 
-Supported: ICC v2 and v4; matrix/TRC RGB profiles; gray TRC profiles; and A2B/B2A lookup-table profiles (`lut8`, `lut16` and `mAB` with curve, matrix and CLUT stages, tetrahedral CLUT interpolation) with XYZ or Lab connection space. All four rendering `Intent`s are available (`Perceptual`, `RelativeColorimetric`, `Saturation`, `AbsoluteColorimetric`), with optional black point compensation. The connection space is D50 with Bradford chromatic adaptation. The project reports the transforms were checked against littleCMS.
+Supported: ICC v2 and v4 matrix/TRC RGB profiles, gray TRC profiles, and A2B/B2A lookup-table profiles (`lut8`, `lut16` and `mAB` with curve, matrix and CLUT stages, tetrahedral CLUT interpolation) with an XYZ or Lab connection space. All four rendering intents are available (`Intent.Perceptual`, `RelativeColorimetric`, `Saturation`, `AbsoluteColorimetric`), with optional black point compensation. The connection space is D50 with Bradford chromatic adaptation. `CmsSuite` compares transforms of system profiles, including a CMYK LUT profile, with littleCMS golden values (`tools/gen_cms_golden.py`).
 
-Built-in profiles are generated programmatically (no embedded binary data):
+The built-in profiles are generated in code, not embedded as files:
 
 | Profile | Description |
 |---|---|
@@ -62,12 +62,13 @@ final class Transform(src: Profile, dst: Profile, intent: Intent = Intent.Percep
 
 ```scala
 import scalaui.cms.*
+import scalaui.codecs.Image
 
 val toP3 = new Transform(Profile.sRGB, Profile.displayP3, Intent.RelativeColorimetric, blackPointCompensation = true)
 val (r, g, b) = toP3(0.9f, 0.2f, 0.1f)
 
-// Convert an encoded image to sRGB using its embedded ICC profile
-val img = scalaui.imaging.ColorManagement.toSrgb(fileBytes)
+// decode an image and convert it to sRGB with its embedded ICC profile (needs the imaging module)
+def loadSrgb(fileBytes: Array[Byte]): Image = scalaui.imaging.ColorManagement.toSrgb(fileBytes)
 ```
 
 ## Writing profiles

@@ -1,69 +1,44 @@
 # scalaui
 
-Cross-platform desktop application toolkit for **Scala Native** with **no third-party C libraries**.
-The goal is to build apps like [PhotoCraft](https://github.com/storytold/photocraft) and
-[WordCraft](https://github.com/storytold/wordcraft) in Scala. Platform backends talk to the OS directly
-(Cocoa + Metal, Win32, the X11 wire protocol), so no `libX11`, GTK, SDL or zlib is linked.
+A cross-platform desktop UI toolkit for Scala Native that links no third-party C libraries. It is a Scala translation of
+the Rust stack behind apps such as [PhotoCraft](https://github.com/storytold/photocraft) and
+[WordCraft](https://github.com/storytold/wordcraft): egui, eframe, wgpu, winit, rfd, arboard, vello, parley and krilla.
+Platform backends talk to the OS directly (Cocoa and Metal, Win32 and Direct3D, the X11 and Wayland wire protocols), so
+no `libX11`, GTK, SDL, FreeType, HarfBuzz or zlib is linked.
+
+Documentation: https://lolgab.github.io/scalaui/
 
 ![a dashboard built with the stock widgets](docs/gallery.png)
 
-## Rust stack → scalaui module
+## Install
 
-| Rust crate(s)                                 | Module      | Status |
-|-----------------------------------------------|-------------|--------|
-| kurbo                                         | `geom`      | done |
-| miniz_oxide / flate2                          | `deflate`   | pure-Scala zlib (inflate + deflate), CRC-32, Adler-32 |
-| color                                         | `color`     | sRGB, premultiplied blending, HSV |
-| cms (lcms2)                                   | `cms`       | ICC v2/v4 parser (matrix/TRC, gray, lut8/lut16/mAB with tetrahedral CLUT, Lab/XYZ PCS), Bradford, 4 intents + BPC, `Transform` over RGBA8/float, built-in sRGB/Display P3/Adobe RGB/linear profiles, profile writer; verified vs littleCMS; PNG/JPEG/WebP profile extraction (`Image.iccProfile`), `ColorManagement.convert` in `imaging` |
-| image-ops (compose/algo)                      | `imaging`   | 16 blend modes, Gaussian blur, color adjustments/curves/levels, Lanczos resize, rotate/flip/crop, histogram |
-| vello_cpu / tiny-skia                         | `raster`    | CPU path rasterizer: fills, strokes, gradients (layers/filters todo) |
-| image, zune-jpeg                              | `codecs`    | PNG, JPEG (read baseline + progressive, write baseline), BMP, GIF (animated), TIFF, WebP (lossy + lossless decode, animation, lossless encode); verified against ImageMagick/libwebp/libjpeg fixtures |
-| skrifa, wuff                                  | `font`      | TrueType/glyf parser, cmap, names/styles, font families, system font scan, bundled Noto Sans (4 styles) + Hack; CFF (OpenType) outlines; WOFF 1.0 + WOFF2 (pure-Scala Brotli in `brotli`) |
-| harfrust                                      | `shaping`   | OpenType shaping: GSUB 1-8, GPOS 1-8, normalization, per-character font fallback; Arabic joining, Indic (9 scripts), USE (Sinhala, Tibetan, Javanese, ...), Khmer, Myanmar, Thai/Lao, Hangul; vertical (TTB) shaping: `vert`/`vrt2`/`vkna`, vmtx/VORG, vertical GPOS; output verified against HarfBuzz on ~2500 golden cases (horizontal and `--direction=ttb`) |
-| unicode-bidi, unicode-segmentation, unicode-linebreak, unicode-script, icu normalizer | `unicode` | UAX #9 bidi, #29 grapheme/word, #14 line breaking, scripts, NFC/NFD, UAX #50 vertical orientation, Zawgyi detection and Zawgyi-to-Unicode conversion (ports of Google's myanmar-tools, Apache-2.0); generated tables, official conformance tests pass |
-| parley                                        | `text`      | bidi paragraph layout, UAX #14 line breaking, alignment, bidi-aware caret/hit-test/selection, rich multi-style layout, vertical layout (columns right to left, upright CJK, sideways Latin, rotated glyph rendering), glyph atlas |
-| krilla                                        | `pdf`       | PDF writer: paths, gradients/patterns, groups, soft masks, blend modes, TrueType+CFF text, JPEG/alpha images, links, bookmarks, metadata |
-| usvg / resvg                                  | `svg`       | SVG: CSS, text, gradients, patterns, clip/mask, markers, images, filters (93% of resvg's suite within tolerance) |
-| quick-xml, zip, cfb (OPC/docx container) | `docx` | zip + xml package reader/writer (document model todo) |
-| naga                                          | `shader`    | todo |
-| wgpu                                          | `gpu`       | `Canvas` 2D renderer; Metal (macOS), Vulkan (Linux, Windows, and macOS via MoltenVK), Direct3D 12 and 11 (Windows) and a CPU `SoftwareBackend` fallback |
-| winit                                         | `window`    | macOS (Cocoa), Windows (Win32), Linux/BSD (X11 over a Unix socket) |
-| rfd                                           | `dialogs`   | macOS and Windows native dialogs; `ui.FileDialog` in-app picker for Linux |
-| arboard                                       | `clipboard` | macOS, Windows and X11 (selection protocol) text |
-| egui / eframe                                 | `ui`        | immediate-mode widgets (text and code editor with undo, line numbers and scrolling, virtual list, table, tree, plot, splitters, context menus, date picker, search combo, reorder list, Tab focus traversal and shortcuts, drag-and-drop, panels, animation, shadows, disabled state), `App` runner, snapshot test harness |
+scalaui 0.2.0 is on Maven Central, built with Scala 3.9.0 and Scala Native 0.5.12. The 21 modules are published as
+`com.github.lolgab::scalaui-<module>`; `scalaui-ui` pulls in the rest it needs.
 
-Existing libraries are used instead of reimplementing: scala-xml (parse with `ConstructingParser`; the SAX loader does not
-link on Native), jsoniter-scala (json).
+sbt 2 (with `addSbtPlugin("org.scala-native" % "sbt-scala-native" % "0.5.12")` in `project/plugins.sbt`):
 
-## Build and test
-
-sbt 2 with sbt-scala-native:
-
-```sh
-sbt test                  # all unit tests (one project at a time is more reliable: sbt ui/test)
-sbt examples/nativeLink   # widget gallery, canvas demo and image viewer
+```scala
+lazy val app = project
+  .enablePlugins(ScalaNativePlugin)
+  .settings(
+    scalaVersion := "3.9.0",
+    libraryDependencies += "com.github.lolgab" %% "scalaui-ui" % "0.2.0",
+    nativeConfig ~= (_.withEmbedResources(true)   // bundled fonts
+                      .withMultithreading(true)   // Linux: AT-SPI runs on its own thread
+                      .withMode(scala.scalanative.build.Mode.releaseFast))
+  )
 ```
 
-Scala Native test processes print nothing to sbt; failures are appended to `target/test-failures.log`
-by `scalaui.testkit.LoggedSuite`.
+In sbt 2, plain `%%` resolves the Scala Native artifact; there is no `%%%`.
 
-## Targets
+scala-cli or [scalino](https://github.com/lolgab/scalino):
 
-Everything builds with sbt. Release-mode binaries matter: the CPU renderer is ~10x slower in debug builds, so use
-`set examples/nativeConfig ~= (_.withMode(scala.scalanative.build.Mode.releaseFast()))` (or set it in `build.sbt`).
-Windows and Linux binaries are built on their own OS (see the CI matrix).
-
-## Demos
-
-```sh
-BIN=target/out/native0.5/scala-3.9.0/scalaui-examples/scalaui-examples
-$BIN                   # widget gallery
-$BIN showcase          # a product dashboard built from the stock widgets
-$BIN screenshot docs/gallery.png   # renders the dashboard without a window (the README and website image)
-$BIN canvas            # raw 2D renderer
-$BIN viewer photo.jpg  # image viewer: PNG/JPEG decode, wheel zoom, drag pan
-SCALAUI_SOFTWARE=1 $BIN   # force the CPU renderer on macOS
-SCALAUI_DEBUG=1 $BIN      # print per-frame timings to stderr
+```scala
+//> using platform native
+//> using nativeEmbedResources true
+//> using nativeMultithreading true
+//> using nativeMode release-fast
+//> using dep com.github.lolgab::scalaui-ui::0.2.0
 ```
 
 ## Quick look
@@ -82,58 +57,102 @@ import scalaui.ui.*
   }
 ```
 
-## Platform notes
+The closure runs once per frame; state lives in `Var`s you own. See
+[Getting started](https://lolgab.github.io/scalaui/getting-started.html) and the
+[widget reference](https://lolgab.github.io/scalaui/widgets.html).
 
-- **Windows accessibility**: `scalaui_uia.c` implements the UI Automation provider interfaces (window root, children with names,
-  control types, bounds, states, Invoke/Toggle/Value/RangeValue patterns) in C, because UIA calls providers from RPC threads
-  the Scala runtime does not know. Checked with Wine's UIA client (`tools/uia_client.cpp`): the tree, names, control types and
-  bounding rectangles come through. In CI on real Windows, `tools/uia_check.ps1` (the .NET UI Automation client) also invokes a
-  button and reads, sets and selects a text field's text through ValuePattern and TextPattern, for native and Cosmopolitan builds.
-- **Wayland**: `WaylandWindow` speaks the protocol directly (xdg-shell, wl_shm, seat, data device for clipboard and
-  drag-and-drop, server-side decorations, fractional scaling, cursor-shape, text-input-v3); keys use the compositor's XKB
-  keymap (`XkbKeymap`, keysym names from `tools/gen_keysyms.py`). Used when `WAYLAND_DISPLAY` is set (`SCALAUI_X11=1` forces X11).
-  Verified in an Ubuntu container against headless sway 1.9 (wlroots) and, for window/render/HiDPI only, weston 13 (headless):
-  `WaylandSuite` and `WaylandE2ESuite` (window tests; grim screenshots equal the presented pixels exactly at scale 1, 1.5 and 2,
-  resize, fullscreen, title, server-side decorations, compositor close, wtype keyboard incl. modifiers/repeat/non-US keymaps,
-  virtual-pointer motion/buttons/wheel, clipboard both ways incl. 3 MB payloads), `tools/wayland_test.sh` (the demo on the Vulkan
-  backend over lavapipe matches the software backend to within 9 pixels), `tools/wayland_dnd_test.sh` (file drop from a second
-  client) and text-input-v3 against a scripted input-method-v2 client (`tools/wl_input_method.py`). Mutter and KWin run the smoke test
-  headless in CI (`tools/wayland_desktops_check.sh`). Where the compositor has no xdg-decoration (GNOME, weston's desktop
-  shell) the window draws its own title bar (`WaylandTitleBar`: title, minimize, maximize, close; drag to move), checked
-  on sway in CI (`tools/wayland_csd_check.sh`). Not verified: real GPUs and input devices, minimize (sway ignores it),
-  resizing by edge drag with the client-side bar.
-- **Linux accessibility**: `AtSpi` implements the AT-SPI2 protocol over a pure-Scala D-Bus client (`DBus`), so Orca and other
-  screen readers see the widget tree, states, bounds and press actions; text fields implement `Text` (caret, selection,
-  boundaries, extents, text-changed/caret-moved signals) and `EditableText`. `tools/atspi_test.sh` checks it against libatspi
-  (python-gi) inside the Linux test container.
-- **X11 input methods**: `Xim` is a client of the X Input Method protocol (no libX11): server discovery through `XMODIFIERS`/`XIM_SERVERS`,
-  on-the-spot preedit callbacks with over-the-spot fallback, Compound Text and UTF-8, synchronous and trigger-key event flows. Verified
-  against `ibus-daemon --xim` with the m17n vi-telex engine and against `tools/xim_server.py` (a protocol-level test server) in the
-  Linux container (`XimSuite`).
-- **GPU**: `GpuBackend.create` picks Metal on macOS, Vulkan on Linux/Windows, falling back to software when no driver
-  loads. The Vulkan backend loads the system loader at run time (nothing linked), renders with 4x MSAA into an offscreen
-  image and hands the pixels to `Window.present`, so it needs no window-system integration and works with the pure-Scala
-  X11 client. Struct layouts come from `tools/gen_vk_layout.py`, SPIR-V from `tools/gen_shaders.sh`. It is tested against
-  the software renderer (`VulkanSuite`, MoltenVK on macOS) and a Windows build runs it under Wine. `D3D12Backend` and
-  `D3D11Backend` (hand-written COM vtables, HLSL via d3dcompiler) draw correctly on WARP in CI on Windows Server 2025, checked
-  on screen by `tools/win_backends.ps1`; neither has run on a hardware GPU. Windows tries Vulkan first, then D3D12, then D3D11. Force a backend with
-  `SCALAUI_BACKEND=vulkan|d3d12|d3d11|metal|software`. Windows cross-build from macOS: `SCALAUI_WIN_CROSS=<mingw sysroot> sbt --server examples/nativeLink`.
-- **macOS**: Cocoa/Metal are reached through the Objective-C runtime; frameworks are `dlopen`ed, so no
-  `-framework` flags are needed. Scala Native cannot pass structs by value, so the few calls that do go
-  through a first-party C shim (`modules/window/src/main/resources/scala-native/scalaui_objc.c`, system
-  headers only, guarded by `#ifdef __APPLE__`). The shim also defines `ScaluiView`, an `NSView` subclass that implements
-  `NSTextInputClient` (IME, dead keys, emoji picker), file drag-and-drop and cursor rects. Window features: cursor icons,
-  system theme + `ThemeChanged`, blocking `waitEvents`, fullscreen/min-size/always-on-top/position/icon, and a
-  VoiceOver accessibility tree (`Window.setAccessibility`, built automatically by the UI widgets). Windows and X11 have
-  equivalents for cursors, IME (Windows and, through XIM, X11), file drops, theme and window controls, and screen-reader bridges
-  (UI Automation, AT-SPI; below). The X11 ones run in CI under Xvfb; on Windows CI runs the window, rendering, native menus
-  (from the keyboard), UI Automation, theme switches and file drops, while IME has not been exercised there. Native menu bars (`App.run(menuBar = ...)`; macOS and Windows, with
-  a drawn fallback elsewhere), PNG clipboard images, `Platform.print`, tray icons, INCR clipboard transfers on X11, OpenType features per text span, visual caret
-  movement in bidirectional text and offscreen `Layers` (opacity, blend mode, clip path, mask) round out the toolkit.
-- **Windows**: Win32; Vulkan, Direct3D 12 or Direct3D 11, else the software renderer presented with `StretchDIBits`.
-- **Damage rectangles**: `App` redraws and presents only the region that changed between frames (tile hashes of the draw output); every GPU backend and `Window.present` accept a dirty rectangle, with results identical to a full redraw. See `site/content/performance.md`.
-- **Linux/BSD**: a small X11 client (handshake, `~/.Xauthority`, CreateWindow, PutImage, keymap) written
-  against the protocol spec; works on Wayland through XWayland. There is no window-manager decoration
-  handling beyond `WM_DELETE_WINDOW`.
-- `java.util.zip` is **not** used anywhere: Scala Native implements it with zlib, which breaks sysroot
-  cross-compiles. Use `scalaui.deflate.Zlib`.
+## Single-file build
+
+scalino 0.0.40 or newer with `--native-target-triple cosmo` builds a Cosmopolitan libc executable: one file that runs on
+Linux, macOS and Windows, x86_64 and ARM64. `tools/cosmo-build.sh <out>` builds the examples this way
+([details](https://lolgab.github.io/scalaui/building.html#single-file-build-cosmopolitan-libc)). On Apple silicon
+the app runs Cocoa and Metal in process; on Intel Macs a native helper process (`MacHelperWindow`, `tools/mac_helper`)
+provides the window, menus, tray icon, accessibility and dialogs. `SCALAUI_CRASH_TRACE=1` prints a backtrace on a fault.
+
+## Platforms
+
+| | macOS | Windows | Linux |
+|---|---|---|---|
+| Window | Cocoa (Objective-C runtime, frameworks `dlopen`ed) | Win32 | X11 or Wayland wire protocol |
+| GPU | Metal | Vulkan, Direct3D 12, Direct3D 11 | Vulkan |
+| Fallback | CPU renderer | CPU renderer | CPU renderer |
+| Screen readers | Accessibility API (VoiceOver) | UI Automation | AT-SPI over a pure-Scala D-Bus client |
+| Menus | native menu bar | native menu bar with access keys | drawn in the window |
+| Dialogs | native | native | `ui.FileDialog` (drawn) |
+
+Native code is limited to three C files that use only system headers: `scalaui_objc.c` (Cocoa calls that pass structs by
+value, which Scala Native cannot do), `scalaui_uia.c` (UI Automation providers, which Windows calls on RPC threads the Scala
+runtime does not know) and `scalaui_cosmo.c` (single-file build support), all in
+`modules/window/src/main/resources/scala-native/`.
+
+CI runs on GitHub-hosted runners and checks native and single-file builds:
+
+- Windows: Direct3D 12 and 11 drawing on screen on WARP (the software adapter), the UI Automation tree and patterns, the
+  Win32 menu bar, theme switches, OLE file drops, the tray icon, Japanese IME.
+- Linux: X11 with Vulkan on lavapipe under Xvfb; Wayland on headless sway, mutter and kwin; AT-SPI; Orca speech.
+- macOS: Metal and the Accessibility API, including the Intel helper.
+
+Not tested: hardware GPUs on Windows and Linux, Vulkan on Windows, Narrator and VoiceOver speech. Linux has no native
+tray, file dialogs or message dialogs. See [platform support](https://lolgab.github.io/scalaui/platforms.html).
+
+## Rust stack and scalaui modules
+
+| Rust crate(s)                                 | Module      | Status |
+|-----------------------------------------------|-------------|--------|
+| kurbo                                         | `geom`      | points, vectors, rectangles, affine transforms |
+| miniz_oxide / flate2                          | `deflate`   | zlib (inflate and deflate), CRC-32, Adler-32 |
+| color                                         | `color`     | sRGB, premultiplied blending, HSV |
+| lcms2                                         | `cms`       | ICC v2/v4 parser (matrix/TRC, gray, lut8/lut16/mAB with tetrahedral CLUT, Lab/XYZ PCS), Bradford adaptation, 4 intents and black point compensation, `Transform` over RGBA8/float, built-in sRGB, Display P3, Adobe RGB and linear profiles, profile writer; compared against littleCMS |
+| image-ops (compose/algo)                      | `imaging`   | 16 blend modes, Gaussian blur, color adjustments, curves, levels, Lanczos resize, rotate/flip/crop, histogram, offscreen `Layers` (opacity, blend mode, clip path, mask), `ColorManagement.convert` with embedded ICC profiles |
+| vello_cpu / tiny-skia                         | `raster`    | CPU path rasterizer: fills, strokes, gradients |
+| image, zune-jpeg                              | `codecs`    | PNG, JPEG (decode baseline and progressive, encode baseline), BMP, GIF (animated), TIFF, WebP (lossy and lossless decode, animation, lossless encode); checked against ImageMagick, libwebp and libjpeg fixtures |
+| skrifa, wuff                                  | `font`      | TrueType and CFF outlines, cmap, names and styles, font families, system font scan, WOFF 1.0 and WOFF2 (with the pure-Scala Brotli decoder in `brotli`); bundled Inter (3 weights), Noto Sans (4 styles), Hack and JetBrains Mono |
+| harfrust                                      | `shaping`   | OpenType shaping: GSUB 1-8, GPOS 1-8, normalization, per-character font fallback; Arabic joining, Indic (9 scripts), USE (Sinhala, Tibetan, Javanese, ...), Khmer, Myanmar, Thai/Lao, Hangul; vertical shaping (`vert`/`vrt2`/`vkna`, vmtx/VORG, vertical GPOS); matches HarfBuzz on ~2,500 golden cases, horizontal and `--direction=ttb` |
+| unicode-bidi, unicode-segmentation, unicode-linebreak, unicode-script, icu normalizer | `unicode` | UAX #9 bidi, #29 grapheme/word, #14 line breaking, scripts, NFC/NFD, UAX #50 vertical orientation, Zawgyi detection and conversion (port of Google's myanmar-tools, Apache-2.0); generated tables, passes the official conformance tests |
+| parley                                        | `text`      | bidi paragraph layout, line breaking, alignment, bidi-aware caret, hit testing and selection, multi-style layout, vertical layout (columns right to left, upright CJK, sideways Latin), glyph atlas |
+| krilla                                        | `pdf`       | PDF writer: paths, gradients and patterns, groups, soft masks, blend modes, TrueType and CFF text, JPEG and alpha images, links, bookmarks, metadata |
+| usvg / resvg                                  | `svg`       | SVG: CSS, text, gradients, patterns, clip and mask, markers, images, filters; 93% of resvg's test suite within tolerance |
+| quick-xml, zip (OPC container)                | `docx`      | zip and XML package reader/writer; no document model |
+| naga                                          | none        | shaders are written per backend: SPIR-V from `tools/gen_shaders.sh`, Metal and HLSL compiled at run time |
+| wgpu                                          | `gpu`       | `Canvas` 2D renderer; Metal, Vulkan (Linux, Windows, macOS through MoltenVK), Direct3D 12 and 11, CPU `SoftwareBackend` |
+| winit                                         | `window`    | Cocoa, Win32, X11 and Wayland; IME, cursors, system theme, file drops, tray icons, native menus, accessibility trees |
+| rfd                                           | `dialogs`   | native dialogs on macOS and Windows |
+| arboard                                       | `clipboard` | text and PNG images on macOS, Windows, X11 and Wayland |
+| egui / eframe                                 | `ui`        | immediate-mode widgets (text and code editor with undo, virtual lists, table, tree, plot, splitters, context menus, date picker, search combo box, reorder list, keyboard focus traversal, drag and drop, panels, animation), `App` runner |
+
+Existing Scala libraries are used for XML and JSON: scala-xml (parse with `ConstructingParser`; the SAX loader does not link
+on Scala Native) and jsoniter-scala. `java.util.zip` is not used anywhere, because Scala Native implements it with zlib,
+which breaks sysroot cross-compiles; use `scalaui.deflate.Zlib`.
+
+## Build and test
+
+sbt 2.0.10 with sbt-scala-native 0.5.12:
+
+```sh
+sbt test                  # all unit tests (one project at a time is more reliable: sbt ui/test)
+sbt examples/nativeLink   # widget gallery, dashboard, canvas demo and image viewer
+```
+
+Scala Native test processes print nothing to sbt. `scalaui.testkit.LoggedSuite` appends failures to
+`target/test-failures.log`.
+
+Use release-mode binaries: the CPU renderer is about 10 times slower in debug builds. Set `SCALAUI_RELEASE=1`, or
+`set examples/nativeConfig ~= (_.withMode(scala.scalanative.build.Mode.releaseFast))`. Windows and Linux binaries are
+built on their own OS in CI; macOS can cross-compile for Windows with `SCALAUI_WIN_CROSS=<mingw sysroot>`. See
+[Build and cross-compile](https://lolgab.github.io/scalaui/building.html) for the single-file build, CI and the full list
+of environment variables.
+
+## Demos
+
+```sh
+BIN=target/out/native0.5/scala-3.9.0/scalaui-examples/scalaui-examples
+$BIN                   # widget gallery
+$BIN showcase          # a dashboard built from the stock widgets
+$BIN screenshot docs/gallery.png   # render the dashboard without a window (the image above)
+$BIN canvas            # raw 2D renderer
+$BIN viewer photo.jpg  # image viewer: decode, wheel zoom, drag pan
+SCALAUI_SOFTWARE=1 $BIN            # force the CPU renderer
+SCALAUI_BACKEND=vulkan $BIN        # or d3d12, d3d11, metal, software
+SCALAUI_X11=1 $BIN                 # X11 even when WAYLAND_DISPLAY is set
+SCALAUI_DEBUG=1 $BIN               # per-frame timings on stderr
+```

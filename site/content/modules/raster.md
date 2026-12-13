@@ -6,7 +6,7 @@ description: CPU path rasterizer: paths, fills, strokes, gradients and the Pixma
 ---
 # raster
 
-`scalaui.raster` is a CPU vector rasterizer with analytic anti-aliasing (the role of vello_cpu and tiny-skia). It draws into a floating-point premultiplied `Pixmap`, and it is what the software GPU backend, the SVG renderer and the offscreen filters build on. Depends on [geom](geom.md) and [color](color.md).
+`scalaui.raster` is a CPU vector rasterizer (the role of vello_cpu and tiny-skia in Rust). It fills paths with anti-aliasing (several sub-scanlines per pixel row, exact horizontal coverage) into a floating-point premultiplied `Pixmap`. The software GPU backend, the SVG renderer, the glyph atlas and the PDF color-glyph fallback all draw with it. Depends on [geom](geom.md) and [color](color.md).
 
 ```scala
 import scalaui.raster.*
@@ -43,7 +43,7 @@ final class Pixmap(val width: Int, val height: Int):
 | `Paint.RadialGradient(center, radius, stops)` | |
 | `Stroke(width, cap = LineCap.Butt, join = LineJoin.Miter, miterLimit = 4.0)` | caps `Butt`, `Square`, `Round`; joins `Miter`, `Bevel`, `Round` |
 
-`Rasterizer.fill` and `Stroker.stroke` are the low-level pieces (scanline coverage callback and stroke outline generation).
+The low-level pieces are `Rasterizer.fill(polys, rule, width, height)(emit)`, which calls `emit(x, y, coverage)` per covered pixel, and `Stroker.stroke(subpaths, stroke)`, which turns flattened subpaths into outline polygons.
 
 ## Example
 
@@ -60,5 +60,5 @@ pm.fill(Path.roundedRect(Rect(20, 20, 236, 140), 18),
 
 pm.stroke(Path.circle(Point(128, 190), 40), Paint.Solid(Color.Black), Stroke(4, LineCap.Round, LineJoin.Round))
 
-val png = scalaui.codecs.Png.encode(scalaui.imaging.Pixmaps.toImage(pm))   // needs the codecs and imaging modules
+val png = scalaui.codecs.Png.encode(scalaui.imaging.Pixmaps.toImage(pm))   // with the codecs and imaging modules
 ```

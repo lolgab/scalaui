@@ -2,11 +2,9 @@
 title: Platform support
 section: Guide
 order: 3
-description: What scalaui supports on macOS, Windows and Linux, and how well each backend has been verified.
+description: What scalaui supports on macOS, Windows and Linux, and what CI verifies on each.
 ---
 # Platform support
-
-"Verified" below means exercised by tests or a manual run during development. "Type-checks only" means it compiles and links but has never been run on that OS.
 
 ## Window and rendering
 
@@ -14,54 +12,67 @@ description: What scalaui supports on macOS, Windows and Linux, and how well eac
 |---|---|---|---|
 | Window system | Cocoa (`CocoaWindow`) | Win32 (`Win32Window`) | Wayland (`WaylandWindow`) when `WAYLAND_DISPLAY` is set, otherwise X11 (`X11Window`, pure-Scala wire protocol) |
 | Default GPU backend | Metal | Vulkan, then Direct3D 12, then Direct3D 11, then software | Vulkan, then software |
-| Other backends | Vulkan via MoltenVK, software | `d3d12` (unverified on hardware), `d3d11` on request, software | software |
-| Presentation | `CAMetalLayer` | Vulkan readback or `StretchDIBits` | `PutImage` (X11) or `wl_shm` (Wayland) |
+| Other backends | Vulkan through MoltenVK, software | any of the above with `SCALAUI_BACKEND` | software |
+| Presentation | `CAMetalLayer` | DXGI swap chain (Direct3D); `StretchDIBits` (Vulkan readback, software) | `PutImage` (X11) or `wl_shm` (Wayland) |
 | HiDPI | backing scale factor | system DPI | `Xft.dpi` (X11), fractional scale (Wayland); `SCALAUI_SCALE` overrides |
-| System theme and change events | yes | registry | GTK setting on X11 |
+| System theme | yes, with change events | registry, with change events | GTK settings (`GTK_THEME`, `gtk-3.0/settings.ini`) |
 | Cursors, fullscreen, minimize, always-on-top, icon | yes | yes | yes (X11 cursor font and `_NET_WM_*`; Wayland cursor-shape) |
+| Title bar | system | system | X11: window manager. Wayland: `xdg-decoration` where the compositor offers it, otherwise drawn by the window (`WaylandTitleBar`: title, minimize, maximize, close; drag to move), as on GNOME |
 
 ## Input and integration
 
 | Feature | macOS | Windows | Linux |
 |---|---|---|---|
 | Keyboard and text input | `NSTextInputClient` | `WM_CHAR` and IME messages | X11 key mapping; Wayland XKB keymap |
-| IME and dead keys | yes (`NSTextInputClient`, emoji picker) | `WM_IME_COMPOSITION` | Wayland `text-input-v3`; X11 through XIM (`Xim.scala`) |
+| IME and dead keys | `NSTextInputClient`, emoji picker | `WM_IME_COMPOSITION` | Wayland `text-input-v3`; X11 through XIM (`Xim.scala`) |
 | Clipboard text | `NSPasteboard` | Win32 clipboard | X11 selections (with INCR) and Wayland data device |
 | Clipboard PNG image | yes | yes (`PNG` format) | X11 `image/png` (without INCR for images) |
-| File drag and drop in | yes | `WM_DROPFILES` | XDND on X11, data device on Wayland |
-| In-app drag and drop | yes (widgets) | yes | yes |
-| Native menu bar | yes | `SetMenu` | drawn by `App.run` at the top of the window |
-| Tray icon | `NSStatusItem` | `Shell_NotifyIconW` | not implemented |
-| Native file dialogs | `NSOpenPanel` / `NSSavePanel` | `GetOpenFileName` etc. | none: use the in-app `ui.FileDialog` |
+| File drag and drop in | yes | OLE drag and drop | XDND on X11, data device on Wayland |
+| In-app drag and drop | yes | yes | yes |
+| Menu bar | native | native (`SetMenu`), access keys such as Alt+F; Alt or F10 enters the menu bar | drawn by `App.run` at the top of the window; shortcuts bound |
+| Tray icon | `NSStatusItem` | `Shell_NotifyIconW` | none |
+| File dialogs | `NSOpenPanel` / `NSSavePanel` | `GetOpenFileName` etc. | none: use the in-app `ui.FileDialog` |
 | Message and confirm dialogs | `NSAlert` | `MessageBoxW` | none |
 | Printing (`Platform.print`) | `lp` | PowerShell verbs | `lp` |
 | Open URL (`Platform.openUrl`) | yes | yes | yes |
 
 ## Accessibility
 
-| Platform | Bridge | Status |
+Widgets register accessibility nodes automatically: labels, headings, buttons, check boxes, radio buttons, sliders, progress bars, combo boxes, text fields, links, switches, tabs, and list and tree items. Keyboard focus is reported to the screen reader, so it follows Tab. A screen reader's press action is replayed as a click at the element's center.
+
+| Platform | Bridge | Supported |
 |---|---|---|
-| macOS | `NSAccessibilityElement` list inside the `ScaluiView` shim | VoiceOver tree, press actions and, for text fields, value, selected range, selected text, string for range, line queries and change notifications; selection can be set by VoiceOver (text editing by VoiceOver is not wired). Tested through direct calls in `ViewSuite`, and in CI through the Accessibility API VoiceOver uses (`tools/ax_check.swift`: tree, press, text selection) on the native build, the Cosmopolitan build and the Intel Mac helper. VoiceOver itself was not run |
-| Windows | UI Automation provider in C (`scalaui_uia.c`) plus `Win32Uia.scala` | tree, names, control types and bounding rectangles, Invoke, Toggle, RangeValue, ValuePattern (read and set) and TextPattern (document text, character, word and line units, `Move`, `FindText` with and without case, `Select`) driven by the .NET UI Automation client in CI on real Windows, for the native and the Cosmopolitan build (`tools/uia_check.ps1`). Native menus work from the keyboard (access keys, Alt, F10), and the native UI Automation client (`tools/uia_menu_probe.cpp`, what screen readers use) sees the window as title bar, menu bar and the app's elements, the open File menu's items and focus moving to the menu; the .NET client shows no standard Win32 parts on the runner. Focus and text events have not been checked; Narrator itself was not run |
-| Linux | AT-SPI2 over a pure-Scala D-Bus client (`DBus`, `AtSpi`) | tree, roles, states, extents and `DoAction` verified against libatspi; text fields implement `Text` (text, caret, selection, word/sentence/line boundaries, character extents, `text-changed` / `text-caret-moved` / `text-selection-changed` signals) and `EditableText`, checked with libatspi in `tools/atspi_check.py`; in CI the Orca screen reader announces the window and the widget Tab focuses (`tools/orca_check.sh`, from Orca's speech log) |
+| macOS | `NSAccessibilityElement` list inside the `ScaluiView` shim | tree, press actions; for text fields: value, selected range, selected text, string for range, line queries, change notifications, and setting the selection. VoiceOver cannot edit text |
+| Windows | UI Automation provider in C (`scalaui_uia.c`) plus `Win32Uia.scala` | tree, names, control types, bounding rectangles; Invoke, Toggle, RangeValue, Value (read and set) and TextPattern (document text, character, word and line units, `Move`, `FindText` with and without case, `Select`). The native menu bar appears as Win32's own menu elements |
+| Linux | AT-SPI2 over a pure-Scala D-Bus client (`DBus`, `AtSpi`) | tree, roles, states, extents, `DoAction`; text fields implement `Text` (text, caret, selection, word/sentence/line boundaries, character extents, `text-changed`, `text-caret-moved` and `text-selection-changed` signals) and `EditableText` |
 
 Set `SCALAUI_ATSPI=0` to disable the Linux bridge.
 
 ## X11 input methods
 
-`X11Window` speaks the XIM protocol itself (no libX11): it finds the server through `XMODIFIERS=@im=name` or the root `XIM_SERVERS` property, connects over client messages and properties (`_XIM_XCONNECT`, `CONNECT`, `OPEN`, `ENCODING_NEGOTIATION`, `GET_IM_VALUES`, `CREATE_IC`, `SET_IC_VALUES`, `SET_IC_FOCUS`, `FORWARD_EVENT`, `COMMIT`, `SYNC`, `PREEDIT_START/DRAW/CARET/DONE`), prefers the on-the-spot (preedit callbacks) style and falls back to over-the-spot (it sends the caret through `Window.setImeRect`) or root-window styles. Committed text arrives as `Event.TextInput`, preedit as `Event.Composition`, and keys the server does not consume come back as ordinary `KeyDown`. With no server (or `SCALAUI_XIM=0`, or `XMODIFIERS=@im=none`) the old keyboard handling is used unchanged. `X11Window.inputMethodActive` tells whether a server is connected.
+`X11Window` speaks the XIM protocol itself (no libX11). It finds the server through `XMODIFIERS=@im=name` or the root `XIM_SERVERS` property and connects over client messages and properties (`_XIM_XCONNECT`, `CONNECT`, `OPEN`, `ENCODING_NEGOTIATION`, `GET_IM_VALUES`, `CREATE_IC`, `SET_IC_VALUES`, `SET_IC_FOCUS`, `FORWARD_EVENT`, `COMMIT`, `SYNC`, `PREEDIT_START/DRAW/CARET/DONE`). It prefers the on-the-spot style (preedit callbacks) and falls back to over-the-spot (the caret position comes from `Window.setImeRect`) or root-window styles. Committed text arrives as `Event.TextInput`, preedit as `Event.Composition`, and keys the server does not consume come back as ordinary `KeyDown`. With no server, `SCALAUI_XIM=0` or `XMODIFIERS=@im=none`, keys are handled without XIM. `X11Window.inputMethodActive` tells whether a server is connected.
 
-The accessibility tree is built automatically: `label`, `heading`, `button`, `checkbox`, `radio`, `slider`, `progressBar`, `collapsing`, `comboBox`, `textEdit`, `textArea`, `hyperlink`, `toggleSwitch`, `selectableLabel` and tabs register nodes. A screen reader's press action is replayed as a click at the element's center.
+## Single-file build
+
+The Cosmopolitan build (`scalino --native-target-triple cosmo`) is one executable for Linux, macOS and Windows on x86_64 and ARM64, and picks the OS backend at run time. It uses the same backends as above, with one difference: on Intel Macs a native helper process (`MacHelperWindow`) owns the Cocoa window, menus, tray icon, accessibility tree and dialogs, and the app draws in software. A native Intel Mac build runs Cocoa and Metal in process. See [Single-file build](building.md#single-file-build-cosmopolitan-libc).
 
 ## How well is each platform verified?
 
-| Platform | Verified | Not verified |
-|---|---|---|
-| macOS | Everything runs on a real Mac: Metal, Vulkan through MoltenVK, VoiceOver tree, IME through direct `NSTextInputClient` calls, menus, tray. | Visual check of live resize, Metal frame pacing during resize. |
-| Linux (X11) | Test suites pass in an arm64 Ubuntu container under Xvfb with Vulkan on lavapipe: clipboard INCR both ways, cursors, window controls, XDND drops, AT-SPI. The demo renders correctly. | Real hardware, real window managers, GPU drivers, multi-monitor DPI. |
-| Linux (Wayland) | Run in an Ubuntu 24.04 container against headless sway 1.9 (`WaylandSuite`, `WaylandE2ESuite`, `tools/wayland_test.sh`, `tools/wayland_dnd_test.sh`): window open and xdg-shell configure, resize and re-allocated `wl_shm` buffers, pixel-exact output compared with `grim` at scale 1, 1.5 (`wp_fractional_scale` plus `wp_viewporter`) and 2, fullscreen, title, server-side decorations (`xdg-decoration`), compositor close, keyboard from `wtype` (XKB keymap parser, `KeyDown` plus `TextInput`, modifiers, client-side repeat, a per-key non-US keymap), pointer through wlroots virtual-pointer (motion, buttons, wheel), cursor shapes and hidden cursor without protocol errors, clipboard both ways with `wl-copy`/`wl-paste` (text and 3 MB images), file drop from a second client over the data device (and declining other payloads), `text-input-v3` preedit and commit against a scripted `input-method-v2` client. The demo runs on the Vulkan backend over lavapipe and the output matches the software backend to within 9 of 786432 pixels. Under weston 13 (headless, pixman) the window opens, renders and honours integer output scale 2. | GNOME (Mutter) and KDE (KWin) beyond opening a window with focus and drawing (`tools/wayland_desktops_check.sh`, headless, in CI), real GPUs and input devices, `wp_cursor_shape` visuals (shapes are only checked for protocol errors), minimize (sway ignores it), IME with a real engine (ibus/fcitx), weston input (no virtual keyboard/pointer protocols), and resizing by dragging edges where the window draws its own title bar (a client-side bar with title, minimize, maximize and close, used where `xdg-decoration` is missing as on GNOME, is checked in CI on sway: drawn, dragged, closed; `tools/wayland_csd_check.sh`). |
-| Windows | CI on Windows Server 2025 (`windows-latest`): the test suites (Win32, Vulkan/D3D11/D3D12 on WARP, UIA), Direct3D 12 and 11 drawing the smoke test's frame on screen (`tools/win_backends.ps1`), a UI Automation client driving the accessibility tree (`tools/uia_check.ps1`, `tools/uia_menu_probe.cpp`), native menus from the keyboard, a system theme switch (`tools/win_theme_check.ps1`) and a file dragged in with OLE drag and drop from another window (`tools/win_drop_check.ps1`), for the native and the Cosmopolitan build. Under Wine: Vulkan through winevulkan and MoltenVK, Direct3D 12 through vkd3d. | A hardware GPU (CI has only WARP, and no Vulkan driver), interactive use, Narrator (it has no speech log to check; the tree it reads is checked through the native UI Automation client). In CI as well: the tray icon found, clicked and its menu used (`tools/win_tray_check.ps1`), and typing with the Microsoft Japanese IME, composition and committed text (`tools/win_ime_check.ps1`). |
-| FreeBSD | Routed to the X11 backend. | Never built or run. |
-| Cosmopolitan (one executable) | The same file opens a window, draws, and round-trips the clipboard in CI on real Windows (Win32; Direct3D 12 and 11 on WARP draw the frame, checked on screen, a UI Automation client drives the accessibility tree, and the File menu opens from its access key), x86_64 and arm64 Linux (X11 and Wayland on a headless sway, with the frame checked on screen and the clipboard; AT-SPI: libatspi reads the demo's tree, text, selection and signals, edits a field and presses a button) (X11 with Vulkan on lavapipe), Apple silicon macOS (Cocoa, Metal) and an Intel Mac (the helper-process window, `MacHelperWindow`, with its self-test: click, Cmd+A, an input-method composition, typed text, a menu item, VoiceOver press and selection, and each kind of dialog). Locally: `ViewSuite`'s text input, drag and accessibility tests on Apple silicon, and the helper under Rosetta with the frame it shows dumped (scalino 0.0.40 or later; earlier versions hung there creating threads). | Interactive use on Windows and Intel Macs (only scripted input so far), a hardware GPU on Windows, VoiceOver itself (the Accessibility API it uses is checked, the helper's tree included), the tray icon in the helper. See [One binary for every OS](building.md#one-binary-for-every-os-cosmopolitan-libc). |
+CI runs on GitHub-hosted runners (`.github/workflows/ci.yml`). The `test` job runs every module's test suites and checks the native example binary; the `cosmo-run` job runs one single-file build on each OS. Scripts named below are in `tools/`.
 
-See the [FAQ](faq.md) for the practical consequences.
+| Platform | Checked in CI | Checked locally |
+|---|---|---|
+| Windows (Windows Server 2025, x86_64) | Test suites, with `D3D12Suite` required to open a Win32 window and render on WARP. For the native and the single-file build: each GPU backend draws the frame on screen (`win_backends.ps1`; Direct3D 12 and 11 on WARP, the software adapter; the runner has no Vulkan driver, so a forced Vulkan falls back to software); a UI Automation client reads the tree and drives Invoke, Toggle, Value, RangeValue and TextPattern and opens the File menu by its access key (`uia_check.ps1`); a system theme switch (`win_theme_check.ps1`); a file dropped from another process with OLE drag and drop (`win_drop_check.ps1`); the tray icon found, clicked and its menu used (`win_tray_check.ps1`). Native build: the native UI Automation client sees the title bar, menu bar and the app's elements, and the open File menu's items (`uia_menu_probe.cpp`). Single-file build: typing with the Microsoft Japanese IME, composition and committed text (`win_ime_check.ps1`). | Under Wine: Vulkan through winevulkan and MoltenVK, Direct3D 12 through vkd3d. Direct3D 11 fails under Wine (Wine rejects the vertex shader). |
+| Linux X11 (Ubuntu x86_64 and ARM64) | Test suites under Xvfb with Vulkan on lavapipe (required): clipboard with INCR both ways, cursors, window controls, XDND drops, AT-SPI. Single-file build: the smoke test (window, frames, clipboard) under Xvfb with lavapipe; libatspi reads the demo's tree, text, selection and signals, edits a field and presses a button (`atspi_check.py`); Orca announces the window and the widget Tab focuses (`orca_check.sh`, from Orca's speech log; x86_64 only). | XIM under Xvfb against a protocol-level server (`XimSuite` with `xim_server.py`) and `ibus-daemon --xim` (m17n vi-telex engine). |
+| Linux Wayland | Single-file build: on headless sway, the window, a frame checked on screen and the clipboard (`wayland_cosmo_check.sh`); the client-side title bar drawn, dragged and closed (`wayland_csd_check.sh`). On headless GNOME (mutter) and KDE (kwin) compositors: the window opens, gets keyboard focus and draws, and draws its own title bar on mutter (`wayland_desktops_check.sh`; x86_64 only). | In an Ubuntu 24.04 container against headless sway 1.9 (`WaylandSuite`, `WaylandE2ESuite`, `wayland_test.sh`, `wayland_dnd_test.sh`): xdg-shell configure, resize and reallocated `wl_shm` buffers, pixel-exact output compared with `grim` at scale 1, 1.5 (`wp_fractional_scale` plus `wp_viewporter`) and 2, fullscreen, title, `xdg-decoration`, compositor close, keyboard from `wtype` (XKB keymap, modifiers, client-side repeat, a non-US keymap), pointer through wlroots virtual-pointer, cursor shapes without protocol errors, clipboard both ways with `wl-copy`/`wl-paste` (text and 3 MB images), file drop from a second client, `text-input-v3` preedit and commit against a scripted `input-method-v2` client. Vulkan on lavapipe matches the software backend to within 9 of 786,432 pixels. Under weston 13 (headless, pixman) the window opens, renders and honors output scale 2. |
+| macOS (Apple silicon; Intel for the single-file build) | Test suites, including `ViewSuite` (text input, drag and accessibility through direct `NSTextInputClient` and view calls). The single-file smoke test (window, frames, clipboard) with Cocoa and Metal on Apple silicon and through the helper on Intel. The Accessibility API VoiceOver uses reads the tree, presses a button and sets a text selection (`ax_check.swift`) in the native build, the single-file build, and the Intel helper. Single-file build on an Intel Mac: the helper's self-test (a click, Cmd+A, an input-method composition, typed text, a menu item, VoiceOver press and selection, each kind of dialog). | Metal, Vulkan through MoltenVK, menus, tray, IME on a Mac; the Intel helper under Rosetta. |
+| FreeBSD | nothing | nothing: it is routed to the X11 backend but has never been built |
+
+### Not verified
+
+- Hardware GPUs on Windows and Linux: CI has only WARP and lavapipe. Direct3D 12 and 11 have never run on a hardware GPU, and Vulkan has not run on Windows outside Wine.
+- Narrator, VoiceOver and screen readers other than Orca: their speech is not checked. The trees they read are.
+- Interactive use beyond scripted input, real window managers on X11, multi-monitor DPI, minimize on Wayland (sway ignores it), IME engines other than ibus on Linux (fcitx5, scim, kinput2), weston input, the tray icon in the Intel helper.
+- FreeBSD.
+
+See the [FAQ](faq.md) for what is missing.

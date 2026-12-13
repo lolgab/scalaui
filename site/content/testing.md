@@ -6,11 +6,11 @@ description: LoggedSuite, the headless UI harness and golden-image snapshot test
 ---
 # Testing guide
 
-scalaui's own tests use [munit](https://scalameta.org/munit/) on Scala Native. Three pieces make UI code testable without a screen.
+scalaui's tests use [munit](https://scalameta.org/munit/) on Scala Native. Three pieces make UI code testable without a screen: `LoggedSuite`, a headless harness, and snapshot tests.
 
 ## LoggedSuite
 
-`scalaui.testkit.LoggedSuite` (module `testkit`) extends `munit.FunSuite`. Scala Native test processes print nothing to sbt, so a failing assertion would be invisible. `LoggedSuite` appends every failure (test name, exception, cause) to `target/test-failures.log`.
+`scalaui.testkit.LoggedSuite` (module `testkit`) extends `munit.FunSuite`. Scala Native test processes print nothing to sbt, so `LoggedSuite` appends every failure (test name, exception, cause) to `target/test-failures.log`.
 
 ```scala
 import scalaui.testkit.LoggedSuite
@@ -32,7 +32,7 @@ CI prints that log when a job fails.
 
 ## The headless Harness
 
-`modules/ui/src/test/scala/scalaui/ui/UiSuite.scala` defines `Harness`, a stub GPU backend plus scripted input. It lives in the `ui` test sources, so it is not published; copy the 30 lines into your own test tree. It looks like this:
+`modules/ui/src/test/scala/scalaui/ui/UiSuite.scala` defines `Harness`, a stub GPU backend plus scripted input. It is in the `ui` test sources and not published; copy its 30 lines into your own test tree:
 
 ```scala
 class Harness:
@@ -51,7 +51,7 @@ class Harness:
   def key(k: Key, mods: Modifiers = Modifiers.None): Unit = ctx.input.handle(Event.KeyDown(k, "", "", mods, false))
 ```
 
-Because the UI is immediate-mode, a "click" is several frames: hover, press, release. The harness' `click` helper does exactly that and returns whether the widget reported `clicked` on the release frame:
+In immediate mode a click takes three frames: hover, press, release. The harness's `click(rect)(widget)` runs them and returns whether the widget reported `clicked` on the release frame:
 
 ```scala
 test("button click fires on release over the button") {
@@ -94,26 +94,28 @@ class SnapshotSuite extends scalaui.testkit.LoggedSuite:
   }
 ```
 
-- Goldens live in `modules/ui/src/test/resources/snapshots/` (`gallery.png`, `plot.png`, `shadow.png`).
+- Goldens live in `modules/ui/src/test/resources/snapshots/`, one PNG per snapshot (`Snapshot.scala`, `AdvancedSnapshotSuite`, `GapsSnapshotSuite`).
 - `Snapshot.check` tolerates small anti-aliasing noise: by default 6 per channel for all but 0.2 percent of pixels. Tune with `channelTolerance` and `maxDiffFraction`.
 - When a snapshot differs, the actual image is written to `/tmp/<name>.actual.png`.
-- A missing golden is created on first run. To refresh existing goldens, **touch `/tmp/scalaui-update-snapshots`** and run the suite; remove the file afterwards. A marker file is used because an environment variable would not reach the Scala Native test process.
+- A missing golden is created on the first run. To refresh existing goldens, touch `/tmp/scalaui-update-snapshots`, run the suite, and remove the file. It is a marker file because an environment variable would not reach the Scala Native test process.
 
-`HeadlessBackend` also has `screenshot(): Image`, which is handy for rendering widgets into PNGs for documentation.
+`HeadlessBackend.screenshot(): Image` also renders widgets into PNGs for documentation.
 
-## Platform tests
+## Platform and reference tests
 
-- `window` has `ViewSuite` (macOS: calls `NSTextInputClient` methods and `setFrameSize:` directly on a view, so no real events are needed) and `X11Suite` (Linux; set `DISPLAY` and `SCALAUI_X11_TESTS=1`, for example under Xvfb).
-- `gpu` has `VulkanSuite`, which renders the same frames with the Vulkan backend and the software renderer and compares them (MoltenVK on macOS).
-- `shaping` has `GoldenSuite`: about 2200 cases whose expected output comes from `hb-shape`. Regenerate with `tools/gen_shaping_golden.py`.
+- `window`: `ViewSuite` (macOS: calls `NSTextInputClient` methods and `setFrameSize:` directly on a view, so no real events are needed); `X11Suite` (Linux; needs `DISPLAY` and `SCALAUI_X11_TESTS=1`, for example under Xvfb); `XimSuite` (starts `tools/xim_server.py`, a protocol-level XIM server, with `XMODIFIERS=@im=testxim`, or runs one test against `ibus-daemon --xim` with `XMODIFIERS=@im=ibus`); `WaylandSuite` and `WaylandE2ESuite` (need `WAYLAND_DISPLAY` and `SCALAUI_WAYLAND_TESTS`; the end-to-end suite drives a headless sway).
+- `gpu`: `VulkanSuite` renders the same frames with Vulkan (MoltenVK on macOS, lavapipe on Linux) and the software renderer and compares them; `VulkanSuite`, `MetalSuite` and `SoftwareSuite` check that damage-rectangle redraws match a full redraw; `D3D12Suite` renders on Windows. Each skips itself where its backend is missing, unless `SCALAUI_REQUIRE_VULKAN` or `SCALAUI_REQUIRE_D3D12` is set.
+- `ui`: `DamageSuite` checks that every frame drawn with damage tracking is byte-identical to a full render.
+- `shaping`: `GoldenSuite` and `VerticalGoldenSuite`, about 2,500 cases whose expected output comes from `hb-shape`. Regenerate with `tools/gen_shaping_golden.py`.
 - `unicode` runs sampled copies of the official UCD conformance files.
-- `codecs` decodes fixtures in `src/test/resources` and compares with reference PNGs generated by `tools/gen_image_fixtures.sh`.
+- `codecs` decodes fixtures in `src/test/resources` and compares them with reference PNGs generated by `tools/gen_image_fixtures.sh`.
+
+Checks that drive a running app (UI Automation, AT-SPI with `tools/atspi_check.py`, Orca, the macOS Accessibility API, Wayland compositors) are scripts in `tools/` run by CI; see [Platform support](platforms.md#how-well-is-each-platform-verified).
 
 ## Running a subset
 
 ```sh
 sbt "ui/testOnly scalaui.ui.UiSuite"
-sbt "geom/test; deflate/test; color/test; raster/test; codecs/test; font/test; shaping/test; pdf/test; gpu/test; ui/test"
+sbt "geom/test; deflate/test; color/test"
+tools/ci-test.sh gpu window ui     # one sbt invocation per module, as CI runs them
 ```
-
-XIM and AT-SPI text support are checked on Linux inside the test container: `XimSuite` starts `tools/xim_server.py` (a protocol-level XIM server written with python-xlib) under Xvfb with `XMODIFIERS=@im=testxim`, and with `XMODIFIERS=@im=ibus` plus a running `ibus-daemon --xim` it runs one test against the real server. `tools/atspi_check.py` exercises the `Text` and `EditableText` interfaces and their signals through libatspi.

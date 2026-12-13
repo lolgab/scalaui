@@ -6,7 +6,7 @@ description: Pure-Scala zlib (inflate and deflate), CRC-32 and Adler-32.
 ---
 # deflate
 
-`scalaui.deflate` is a pure-Scala implementation of zlib. It exists because `java.util.zip` on Scala Native is backed by the C zlib, which breaks cross-compilation with a sysroot. PNG, PDF, WOFF and TIFF all use it. No dependencies.
+`scalaui.deflate` implements zlib (RFC 1950) and DEFLATE (RFC 1951) in Scala. `java.util.zip` on Scala Native calls the C zlib, which would have to be available for every target; this module needs no C library, so it cross-compiles with any sysroot. PNG, PDF, WOFF, TIFF, SVGZ and the docx zip container use it. No dependencies.
 
 ```scala
 import scalaui.deflate.*
@@ -36,6 +36,4 @@ assert(java.util.Arrays.equals(text, back))
 val crc = Crc32(text)
 ```
 
-::: note
-The compressor targets compatibility and reasonable ratios, not speed records. Output is a valid zlib stream any decoder accepts.
-:::
+The output is a standard zlib stream that any zlib decoder reads.

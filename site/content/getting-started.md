@@ -2,20 +2,23 @@
 title: Getting started
 section: Guide
 order: 1
-description: Set up sbt 2 with sbt-scala-native, depend on scalaui, and write a first immediate-mode app.
+description: Add scalaui 0.2.0 from Maven Central with sbt 2 or scala-cli, write a first app, and learn the frame loop.
 ---
 # Getting started
 
-scalaui targets **Scala Native** only. You need:
+scalaui targets Scala Native only. You need:
 
-- a JDK (17 or newer; CI uses Temurin 21) to run sbt,
-- [sbt](https://www.scala-sbt.org/) 2.x (the repository uses 2.0.10),
-- a C toolchain that Scala Native can use: Xcode command line tools on macOS, `clang` on Linux, and a Windows toolchain for native Windows builds,
-- Scala 3 (the repository uses 3.9.0) and `sbt-scala-native` 0.5.x (0.5.12).
+- a JDK 17 or newer to run sbt (CI uses Temurin 21),
+- [sbt](https://www.scala-sbt.org/) 2 (the repository uses 2.0.10) or [scala-cli](https://scala-cli.virtuslab.org/), or [scalino](https://github.com/lolgab/scalino),
+- a C toolchain that Scala Native can use: the Xcode command line tools on macOS, `clang` on Linux, LLVM on Windows.
 
-On Linux no X11, Wayland, GTK or Vulkan development packages are needed to build: the toolkit speaks the X11 and Wayland protocols itself and loads `libvulkan` at run time if it exists.
+On Linux the build needs no X11, Wayland, GTK or Vulkan development packages. The toolkit speaks the X11 and Wayland protocols itself and loads `libvulkan` at run time when it is installed.
 
-## Project setup
+## Add the dependency
+
+The modules are published to Maven Central under the organization `com.github.lolgab` as `scalaui-<module>`, built with Scala 3.9.0 and Scala Native 0.5.12. `scalaui-ui` depends on every module it needs.
+
+### sbt 2
 
 `project/build.properties`:
 
@@ -29,9 +32,7 @@ sbt.version=2.0.10
 addSbtPlugin("org.scala-native" % "sbt-scala-native" % "0.5.12")
 ```
 
-### Using it from a separate build
-
-Each module is an ordinary sbt project named `scalaui-<module>` in organization `com.github.lolgab`, published to Maven Central. Versions come from git tags (sbt-dynver via sbt-ci-release): the tag `v0.2.0` published `0.2.0`. Depending on `scalaui-ui` pulls in every module it needs.
+`build.sbt`:
 
 ```scala
 ThisBuild / scalaVersion := "3.9.0"
@@ -39,43 +40,28 @@ ThisBuild / scalaVersion := "3.9.0"
 lazy val app = project
   .enablePlugins(ScalaNativePlugin)
   .settings(
-    // sbt 2: plain `%%` is platform aware and resolves scalaui-ui_native0.5_3 (there is no `%%%`)
     libraryDependencies += "com.github.lolgab" %% "scalaui-ui" % "0.2.0",
-    nativeConfig ~= (_.withEmbedResources(true)   // bundled fonts are classpath resources
-                      .withMultithreading(true)   // AT-SPI runs a bus thread on Linux
+    nativeConfig ~= (_.withEmbedResources(true)   // the bundled fonts are classpath resources
+                      .withMultithreading(true)   // Linux: accessibility (AT-SPI) runs on its own thread
                       .withMode(scala.scalanative.build.Mode.releaseFast)) // the CPU renderer is ~10x slower in debug mode
   )
 ```
 
-With scala-cli (or scalino):
+In sbt 2, plain `%%` is platform-aware and resolves `scalaui-ui_native0.5_3`. There is no `%%%`.
+
+Multithreading is required on Linux. On macOS and Windows you can leave it off: multithreaded builds make the CPU renderer's pixel loops 1.5 to 3 times slower, which is why the repository's own build enables it only for Linux targets.
+
+### scala-cli and scalino
 
 ```scala
 //> using platform native
-//> using scala 3.9.0
 //> using nativeEmbedResources true
+//> using nativeMultithreading true
+//> using nativeMode release-fast
 //> using dep com.github.lolgab::scalaui-ui::0.2.0
 ```
 
-To use unreleased commits, publish every module from a checkout and depend on the version it prints:
-
-```sh
-sbt publishLocal    # all modules: `ui/publishLocal` alone is not enough, its dependencies are separate artifacts
-```
-
-An untagged checkout gets a version such as `0.2.0+3-fd153dfd+20261213-1025-SNAPSHOT` (commits since the last tag, hash, and a timestamp when the tree is dirty). Look in `~/.ivy2/local/com.github.lolgab/scalaui-ui_native0.5_3/` for the exact string, and add `//> using repository ivy2Local` for scala-cli.
-
-### Using the repository as a subproject
-
-To work on scalaui itself, or to try unreleased changes, put your app in the same sbt build, the way `examples` does. In the repository's `build.sbt`:
-
-```scala
-lazy val myapp = (project in file("myapp"))
-  .enablePlugins(ScalaNativePlugin)
-  .dependsOn(ui)               // pulls in window, gpu, text, raster, codecs, svg, ...
-  .settings(nativeConfig ~= platformConfig)
-```
-
-`platformConfig` is defined at the top of the repository's `build.sbt`. It embeds resources (needed for the bundled fonts), turns on multithreading (needed for the Linux accessibility bus thread) and, when `SCALAUI_WIN_CROSS` is set, switches to the Windows cross-compilation target. See [Build and cross-compile](building.md).
+Put these directives at the top of the source file with the app below, then run `scala-cli run .` or `scalino .`.
 
 ## Your first app
 
@@ -93,20 +79,22 @@ import scalaui.ui.*
   }
 ```
 
-Build and run it:
+Build and run it with sbt:
 
 ```sh
-sbt myapp/run              # builds a native binary and runs it
-sbt myapp/nativeLink       # just build; the binary lands under target/out/native0.5/scala-3.9.0/
+sbt app/run              # build a native binary and run it
+sbt app/nativeLink       # build only; the binary is target/out/native0.5/scala-3.9.0/app/app
 ```
+
+To build one executable that runs on Linux, macOS and Windows, see [Single-file build](building.md#single-file-build-cosmopolitan-libc).
 
 ## The frame loop
 
-`App.run(title, width, height, style, followSystemTheme, menuBar)(frame)` creates a window with `Window.create`, picks a GPU backend with `GpuBackend.create`, and then loops until the window closes:
+`App.run(title, width, height, style, followSystemTheme, menuBar, onUrlOpened)(frame)` creates a window with `Window.create` and a GPU backend with `GpuBackend.create`, then loops until the window closes:
 
-1. Wait for OS events. When idle it blocks (`Window.waitEvents`) so an idle app uses no CPU; while an animation runs it wakes every 8 ms.
-2. Feed events into `ctx.input`.
-3. If something changed, call your `frame` function with a root `Ui`, submit the resulting draw list to the GPU, update the cursor, the IME rectangle and the accessibility tree.
+1. Wait for OS events. An idle app blocks in `Window.waitEvents` and uses no CPU; while an animation runs, the loop wakes every 8 ms.
+2. Feed the events into `ctx.input`.
+3. If something changed, call `frame` with the root `Ui`, submit the draw list to the GPU, and update the cursor, the IME rectangle and the accessibility tree.
 
 Because the closure runs every frame, you describe the UI with ordinary Scala control flow:
 
@@ -139,15 +127,15 @@ final class Item(val title: String, val done: Var[Boolean] = Var(false))
   }
 ```
 
-State lives in `Var[T]` cells you own (`Var(0)`, `Var("text")`, `Var(true)`); widgets read and write `var.value`, and `count.update(_ + 1)` changes a value with a function. Every widget returns a [`Response`](widgets.md#response) with `clicked`, `changed`, `hovered`, `dragged` and so on.
+State lives in `Var[T]` cells you own (`Var(0)`, `Var("text")`, `Var(true)`). Widgets read and write `.value`, and `count.update(_ + 1)` changes a value with a function. Every widget returns a [`Response`](widgets.md#response) with `clicked`, `changed`, `hovered`, `dragged` and other fields.
 
-Widget state that persists between frames (open sections, scroll offsets, carets) is keyed by the widget's position in the frame. For lists whose items come and go, wrap each item in `ui.id(key)` as above so that state stays with its item.
+Widget state that persists between frames (open sections, scroll offsets, carets) is keyed by the widget's position in the frame. For lists whose items come and go, wrap each item in `ui.id(key)` as above so the state stays with its item.
 
-The API follows a few conventions: containers return what their body returns; optional styling has plain defaults taken from the style (`ui.label("Note", ui.style.warning)`, `ui.button("Add", icon = Icons.plus)`, no `Some(...)`); and selections are values rather than indices (a `comboBox` over `Seq[T]` takes a `Var[T]`, a `table` selects a row). The [widget reference](widgets.md#conventions) has the details.
+The API follows a few conventions. Containers return what their body returns. Optional styling has defaults taken from the style, so you write `ui.label("Note", ui.style.warning)` or `ui.button("Add", icon = Icons.plus)` without `Some(...)`. Selections are values, not indices: a `comboBox` over `Seq[T]` takes a `Var[T]`, and a `table` selects a row. The [widget reference](widgets.md#conventions) has the details.
 
 ### Layout
 
-A `Ui` is a region with a cursor. `ui.vertical` (the default for the root) stacks widgets top to bottom, `ui.horizontal` places them left to right. Containers nest:
+A `Ui` is a region with a cursor. `ui.vertical` (the default for the root) stacks widgets top to bottom, and `ui.horizontal` places them left to right. Containers nest:
 
 ```scala
 ui.horizontal { row =>
@@ -159,7 +147,7 @@ ui.horizontal { row =>
 }
 ```
 
-`leftPanel`, `rightPanel`, `topPanel`, `bottomPanel`, `statusBar`, `scrollArea`, `grid`, `collapsing` and `card` give you the usual desktop layouts. See the [widget reference](widgets.md).
+`leftPanel`, `rightPanel`, `topPanel`, `bottomPanel`, `statusBar`, `scrollArea`, `grid`, `collapsing` and `card` cover the usual desktop layouts. See the [widget reference](widgets.md).
 
 ### Style and theme
 
@@ -169,18 +157,42 @@ App.run("auto", followSystemTheme = true) { ui => ... }              // follows 
 ui.ctx.style = Style.Dark.withAccent(Color.rgb8(255, 122, 89))       // change at run time
 ```
 
-`Color` comes from `scalaui.color` (`Color.hex("#ff7a59")` parses a hex string into an `Option[Color]`). `Style` is a case class of design tokens (colors, type sizes, spacing, rounding), so `ui.ctx.style = ui.style.copy(rounding = 10)` works too.
+`Color` comes from `scalaui.color`; `Color.hex("#ff7a59")` parses a hex string into an `Option[Color]`. `Style` is a case class of design tokens (colors, type sizes, spacing, rounding), so `ui.ctx.style = ui.style.copy(rounding = 10)` works too.
 
 ## Drawing without widgets
 
-Below the UI layer you can drive the renderer directly: `Window.create`, `GpuBackend.create(win)`, a `gpu.Canvas` for rectangles, circles, paths and images, and `text.TextRenderer` for text. `examples/src/main/scala/CanvasDemo.scala` is a complete example, and the [gpu](modules/gpu.md) and [text](modules/text.md) pages show the pieces.
+Below the UI layer you can drive the renderer directly: `Window.create`, `GpuBackend.create(win)`, a `gpu.Canvas` for rectangles, circles, paths and images, and `text.TextRenderer` for text. `examples/src/main/scala/CanvasDemo.scala` is a complete example, and the [gpu](modules/gpu.md) and [text](modules/text.md) pages describe the pieces.
+
+## Working on scalaui itself
+
+To change scalaui and try the result in an app, add the app as a subproject of the repository's `build.sbt`, the way `examples` is set up:
+
+```scala
+lazy val myapp = (project in file("myapp"))
+  .enablePlugins(ScalaNativePlugin)
+  .dependsOn(ui)               // pulls in window, gpu, text, raster, codecs, svg, ...
+  .settings(nativeConfig ~= platformConfig)
+```
+
+`platformConfig` is defined at the top of `build.sbt`. It embeds resources (the bundled fonts), turns on multithreading only for Linux targets (`SCALAUI_MT=1` or `0` overrides that), switches to release mode when `SCALAUI_RELEASE=1`, and targets Windows when `SCALAUI_WIN_CROSS` is set. See [Build and cross-compile](building.md).
+
+To use an unreleased version from a separate build, publish every module from a checkout:
+
+```sh
+sbt publishLocal    # all modules: ui/publishLocal alone is not enough, its dependencies are separate artifacts
+```
+
+Versions come from git tags (sbt-dynver through sbt-ci-release): the tag `v0.2.0` published `0.2.0`, and an untagged checkout gets a version such as `0.2.0+3-fd153dfd+20261213-1025-SNAPSHOT` (commits since the tag, commit hash, and a timestamp when the tree is dirty). Look in `~/.ivy2/local/com.github.lolgab/scalaui-ui_native0.5_3/` for the exact string. With scala-cli, add `//> using repository ivy2Local`.
 
 ## Try the demos
+
+From a checkout of the repository:
 
 ```sh
 sbt examples/nativeLink
 BIN=target/out/native0.5/scala-3.9.0/scalaui-examples/scalaui-examples
 $BIN                   # widget gallery
+$BIN showcase          # a dashboard built from the stock widgets
 $BIN canvas            # raw 2D renderer
 $BIN viewer photo.jpg  # image viewer: decode, wheel zoom, drag pan
 ```

@@ -2,11 +2,11 @@
 title: font
 section: Modules
 order: 12
-description: TrueType, CFF, WOFF and WOFF2 font parsing, colour glyph tables (COLR/CPAL, sbix, CBDT, SVG), font families, system font discovery and bundled fonts.
+description: TrueType, CFF, WOFF and WOFF2 font parsing, color glyph tables (COLR/CPAL, sbix, CBDT, SVG), font families, system font discovery and bundled fonts.
 ---
 # font
 
-`scalaui.font` parses font files and exposes metrics, character mapping and glyph outlines (the role of skrifa and wuff). It bundles Noto Sans, Hack, Inter and JetBrains Mono. Depends on [geom](geom.md), [raster](raster.md), [deflate](deflate.md) and [brotli](brotli.md).
+`scalaui.font` parses font files and exposes metrics, character mapping, glyph outlines and color glyph data (the role of skrifa and wuff in Rust). It bundles Noto Sans, Hack, Inter and JetBrains Mono. Depends on [geom](geom.md), [raster](raster.md), [deflate](deflate.md) and [brotli](brotli.md).
 
 ```scala
 import scalaui.font.*
@@ -15,7 +15,7 @@ import scalaui.font.*
 ## FontFace
 
 ```scala
-val face = FontFace(Files.readAllBytes(Paths.get("MyFont.ttf")))   // sniffs sfnt, ttc, WOFF and WOFF2
+val face = FontFace(Files.readAllBytes(Paths.get("MyFont.ttf")))   // detects sfnt, TTC, WOFF and WOFF2
 ```
 
 | Member | Description |
@@ -33,24 +33,24 @@ val face = FontFace(Files.readAllBytes(Paths.get("MyFont.ttf")))   // sniffs sfn
 
 Outlines come from TrueType `glyf` (simple and composite glyphs) or CFF charstrings (OpenType `.otf`).
 
-## Colour glyphs
+## Color glyphs
 
-`FontFace` parses `CPAL`, `COLR` (v0 layers and v1 paint graphs, including `ClipList`), `sbix`, `CBDT`/`CBLC` and `SVG `. Fonts without outlines (CBDT-only fonts) are fine: `outline` returns an empty path.
+`FontFace` parses `CPAL`, `COLR` (v0 layers and v1 paint graphs, including `ClipList`), `sbix`, `CBDT`/`CBLC` and `SVG `. For fonts without outlines, such as CBDT-only emoji fonts, `outline` returns an empty path.
 
 | Member | Description |
 |---|---|
-| `hasColorGlyphs`, `isColorGlyph(glyph)` | any colour source is present / this glyph has one |
+| `hasColorGlyphs`, `isColorGlyph(glyph)` | the font has any color source; this glyph has one |
 | `paletteCount`, `palette(index): Vector[Color]` | CPAL palettes |
 | `hasLayeredColor(glyph)` | a COLR entry exists |
-| `colorGlyph(glyph, palette = 0, foreground = Black): Option[ColorPaint]` | the resolved COLR paint graph (palette indices replaced by colours, `0xFFFF` = foreground) |
+| `colorGlyph(glyph, palette = 0, foreground = Black): Option[ColorPaint]` | the resolved COLR paint graph (palette indices replaced by colors; `0xFFFF` is the foreground) |
 | `bitmapSizes`, `bitmapGlyph(glyph, ppem): Option[BitmapGlyph]` | `sbix` / `CBDT` strikes: PNG (or JPEG/TIFF in sbix) bytes with bearings, from the strike closest to `ppem` (larger preferred) |
 | `svgGlyph(glyph): Option[SvgGlyphDoc]` | the (gunzipped) `SVG ` document that holds the glyph; the glyph is the element `id="glyph<gid>"` |
 
-`ColorPaint` is `Solid`, `LinearGradient`, `RadialGradient`, `SweepGradient`, `Glyph(gid, paint)` (fill the outline with a paint), `Layers`, `Transform` (translate, scale, rotate, skew and `PaintTransform` all become an `Affine`), `Clip` and `Composite(mode, source, backdrop)`. COLRv0 lists become `Layers` of `Glyph(Solid)`. `PaintColrGlyph` references are inlined (cycles are cut). Variable COLRv1 fonts use their default instance (variation deltas are not applied). Rasterizing is in [imaging](imaging.md) (`ColorGlyphs`); [text](text.md), [svg](svg.md) and [pdf](pdf.md) draw colour glyphs with it.
+`ColorPaint` is `Solid`, `LinearGradient`, `RadialGradient`, `SweepGradient`, `Glyph(gid, paint)` (fill the outline with a paint), `Layers`, `Transform` (translate, scale, rotate, skew and `PaintTransform` all become an `Affine`), `Clip` and `Composite(mode, source, backdrop)`. COLRv0 lists become `Layers` of `Glyph(Solid)`. `PaintColrGlyph` references are inlined, with cycles cut. Variable COLRv1 fonts use their default instance: variation deltas are not applied. Rasterization is in [imaging](imaging.md) (`ColorGlyphs`), which [text](text.md), [svg](svg.md) and [pdf](pdf.md) use.
 
 ## WOFF and WOFF2
 
-`FontFace(bytes)` detects the signature, so web fonts need no special handling. Both formats are unpacked into a plain sfnt in memory. WOFF2 needs the `brotli` module's static dictionary resource, so native builds need `withEmbedResources(true)`.
+`FontFace(bytes)` detects the signature, so web fonts load like any other font. Both formats are unpacked into a plain sfnt in memory. WOFF2 needs the `brotli` module's dictionary resource, so native builds need `withEmbedResources(true)`.
 
 ```scala
 val web = FontFace(Files.readAllBytes(Paths.get("font.woff2")))
@@ -69,7 +69,7 @@ Bundled fonts are classpath resources, so set `nativeConfig.withEmbedResources(t
 | `jetBrainsMono` | JetBrains Mono |
 | `FontFace.bundled(name)` | any resource under `fonts/` |
 
-Licenses (SIL OFL) are bundled next to the fonts.
+The SIL Open Font License texts for Noto Sans, Inter and JetBrains Mono are bundled next to the fonts.
 
 ## FontFamily
 
@@ -83,7 +83,7 @@ Predefined: `FontFamily.NotoSans`, `Hack`, `Inter`, `InterMedium`, `InterSemiBol
 
 ## SystemFonts
 
-Finds installed fonts in the standard directories of the OS (scanned lazily, once).
+`SystemFonts` finds installed fonts in the OS's standard font directories, scanning them once on first use.
 
 ```scala
 SystemFonts.directories            // existing font directories
