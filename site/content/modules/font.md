@@ -69,7 +69,7 @@ Bundled fonts are classpath resources, so set `nativeConfig.withEmbedResources(t
 | `jetBrainsMono` | JetBrains Mono |
 | `FontFace.bundled(name)` | any resource under `fonts/` |
 
-The SIL Open Font License texts for Noto Sans, Inter and JetBrains Mono are bundled next to the fonts.
+Each bundled font ships with its license next to it: the SIL Open Font License for Noto Sans, Inter and JetBrains Mono, and the MIT and Bitstream Vera licenses for Hack (`LICENSE-Hack.txt`).
 
 ## FontFamily
 

@@ -54,7 +54,9 @@ val turkish = sans.shape("iI", 16, language = Some("TRK "))
 
 - Vertical text (`vertical = true`), used by [text](text.md)'s vertical layout and by [svg](svg.md) for `writing-mode`.
 
-Known gaps: Lao stacks of three or more marks, Arabic reordering of marks after a space, and Zawgyi. The Hangul and Hebrew composition paths are untested, for lack of a reference font.
+Zawgyi-encoded Myanmar text is not Unicode: convert it with `scalaui.unicode.Zawgyi.autoConvert` before shaping.
+
+Known gaps: Lao stacks of three or more marks, Arabic reordering of marks after a space. The Hangul and Hebrew composition paths are untested, for lack of a reference font.
 
 ## Example
 

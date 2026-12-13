@@ -23,7 +23,7 @@ CI checks native and single-file builds on GitHub-hosted Windows, Linux and macO
 - On Wayland, where scalaui draws its own title bar (GNOME), the window cannot be resized by dragging its edges.
 - XIM decodes only Latin-1, UTF-8 and `iso10646-1` Compound Text (CJK ISO 2022 sets decode to U+FFFD) and draws no status area.
 - VoiceOver can read and select text but not edit it. Character rectangles are published only for focused text fields of up to 256 characters.
-- Shaping gaps: Lao stacks of three or more marks, Arabic reordering of marks after a space, Zawgyi. Hangul and Hebrew composition paths have no oracle font and are untested.
+- Shaping gaps: Lao stacks of three or more marks, Arabic reordering of marks after a space. Hangul and Hebrew composition paths have no oracle font and are untested.
 - WOFF2 font collections (`ttcf` flavor). Single-font WOFF and WOFF2 work.
 - Runtime shader translation: GLSL is compiled to SPIR-V offline (`tools/gen_shaders.sh`), and the HLSL and MSL shaders are inline sources.
 - A document model for `docx`: the module only reads and writes the zip and XML package.
