@@ -29,22 +29,9 @@ sbt.version=2.0.10
 addSbtPlugin("org.scala-native" % "sbt-scala-native" % "0.5.12")
 ```
 
-### Using the repository as a subproject
-
-scalaui is not on Maven Central yet (the release workflow is ready, see [Build and cross-compile](building.md#publishing)). The simplest way to use it today is to put your app in the same sbt build, the way `examples` does. In the repository's `build.sbt`:
-
-```scala
-lazy val myapp = (project in file("myapp"))
-  .enablePlugins(ScalaNativePlugin)
-  .dependsOn(ui)               // pulls in window, gpu, text, raster, codecs, svg, ...
-  .settings(nativeConfig ~= platformConfig)
-```
-
-`platformConfig` is defined at the top of the repository's `build.sbt`. It embeds resources (needed for the bundled fonts), turns on multithreading (needed for the Linux accessibility bus thread) and, when `SCALAUI_WIN_CROSS` is set, switches to the Windows cross-compilation target. See [Build and cross-compile](building.md).
-
 ### Using it from a separate build
 
-Each module is an ordinary sbt project named `scalaui-<module>` in organization `com.github.lolgab`, published to Maven Central. Versions come from git tags (sbt-dynver via sbt-ci-release): the tag `v0.1.0` publishes `0.1.0`. Depending on `scalaui-ui` pulls in every module it needs.
+Each module is an ordinary sbt project named `scalaui-<module>` in organization `com.github.lolgab`, published to Maven Central. Versions come from git tags (sbt-dynver via sbt-ci-release): the tag `v0.2.0` published `0.2.0`. Depending on `scalaui-ui` pulls in every module it needs.
 
 ```scala
 ThisBuild / scalaVersion := "3.9.0"
@@ -53,7 +40,7 @@ lazy val app = project
   .enablePlugins(ScalaNativePlugin)
   .settings(
     // sbt 2: plain `%%` is platform aware and resolves scalaui-ui_native0.5_3 (there is no `%%%`)
-    libraryDependencies += "com.github.lolgab" %% "scalaui-ui" % "0.1.0",
+    libraryDependencies += "com.github.lolgab" %% "scalaui-ui" % "0.2.0",
     nativeConfig ~= (_.withEmbedResources(true)   // bundled fonts are classpath resources
                       .withMultithreading(true)   // AT-SPI runs a bus thread on Linux
                       .withMode(scala.scalanative.build.Mode.releaseFast)) // the CPU renderer is ~10x slower in debug mode
@@ -66,7 +53,7 @@ With scala-cli (or scalino):
 //> using platform native
 //> using scala 3.9.0
 //> using nativeEmbedResources true
-//> using dep com.github.lolgab::scalaui-ui::0.1.0
+//> using dep com.github.lolgab::scalaui-ui::0.2.0
 ```
 
 To use unreleased commits, publish every module from a checkout and depend on the version it prints:
@@ -75,7 +62,20 @@ To use unreleased commits, publish every module from a checkout and depend on th
 sbt publishLocal    # all modules: `ui/publishLocal` alone is not enough, its dependencies are separate artifacts
 ```
 
-An untagged checkout gets a version such as `0.1.0+3-fd153dfd+20261025-1025-SNAPSHOT` (commits since the last tag, hash, and a timestamp when the tree is dirty). Look in `~/.ivy2/local/com.github.lolgab/scalaui-ui_native0.5_3/` for the exact string, and add `//> using repository ivy2Local` for scala-cli.
+An untagged checkout gets a version such as `0.2.0+3-fd153dfd+20261213-1025-SNAPSHOT` (commits since the last tag, hash, and a timestamp when the tree is dirty). Look in `~/.ivy2/local/com.github.lolgab/scalaui-ui_native0.5_3/` for the exact string, and add `//> using repository ivy2Local` for scala-cli.
+
+### Using the repository as a subproject
+
+To work on scalaui itself, or to try unreleased changes, put your app in the same sbt build, the way `examples` does. In the repository's `build.sbt`:
+
+```scala
+lazy val myapp = (project in file("myapp"))
+  .enablePlugins(ScalaNativePlugin)
+  .dependsOn(ui)               // pulls in window, gpu, text, raster, codecs, svg, ...
+  .settings(nativeConfig ~= platformConfig)
+```
+
+`platformConfig` is defined at the top of the repository's `build.sbt`. It embeds resources (needed for the bundled fonts), turns on multithreading (needed for the Linux accessibility bus thread) and, when `SCALAUI_WIN_CROSS` is set, switches to the Windows cross-compilation target. See [Build and cross-compile](building.md).
 
 ## Your first app
 
