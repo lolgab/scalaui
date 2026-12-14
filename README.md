@@ -1,6 +1,17 @@
 # scalaui
 
-A cross-platform desktop UI toolkit for Scala Native that links no third-party C libraries. It is a Scala translation of
+**One executable. Native windows on Linux, macOS and Windows.**
+
+A scalaui app builds into a single file that runs on Windows, macOS and Linux, on x86_64 and ARM64, and opens a native
+window on each: Win32 with Direct3D, Cocoa with Metal, X11 or Wayland. It is machine code compiled ahead of time: no
+virtual machine, no browser engine, no per-OS build. We know of no other UI toolkit that does this
+([comparison](https://lolgab.github.io/scalaui/faq.html#does-any-other-ui-toolkit-run-from-one-file-on-every-os)).
+
+```sh
+scalino package App.scala -o app.com --native-target-triple cosmo   # one file for every desktop OS
+```
+
+scalaui is a desktop UI toolkit for Scala Native that links no third-party C libraries. It is a Scala translation of
 the Rust stack behind apps such as [PhotoCraft](https://github.com/storytold/photocraft) and
 [WordCraft](https://github.com/storytold/wordcraft): egui, eframe, wgpu, winit, rfd, arboard, vello, parley and krilla.
 Platform backends talk to the OS directly (Cocoa and Metal, Win32 and Direct3D, the X11 and Wayland wire protocols), so

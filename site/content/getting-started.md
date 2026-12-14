@@ -86,7 +86,15 @@ sbt app/run              # build a native binary and run it
 sbt app/nativeLink       # build only; the binary is target/out/native0.5/scala-3.9.0/app/app
 ```
 
-To build one executable that runs on Linux, macOS and Windows, see [Single-file build](building.md#single-file-build-cosmopolitan-libc).
+### One file for every OS
+
+With [scalino](https://github.com/lolgab/scalino) 0.0.40 or later, the same source builds into one executable for Linux, macOS and Windows, on x86_64 and ARM64:
+
+```sh
+scalino package App.scala -o app.com --native-target-triple cosmo
+```
+
+Copy `app.com` to any of those systems and run it; on Windows the name must end in `.com` or `.exe`. The directives from [scala-cli and scalino](#scala-cli-and-scalino) are all it needs. [Single-file build](building.md#single-file-build-cosmopolitan-libc) explains how each OS is reached.
 
 ## The frame loop
 

@@ -10,7 +10,16 @@ description: scalaui is a cross-platform desktop UI toolkit for Scala Native tha
 
 # scalaui
 
-scalaui is a desktop UI toolkit for Scala Native, modeled on the Rust stack of egui, eframe, wgpu, winit, rfd, arboard, vello, parley and krilla. Its platform backends talk to the OS directly: Cocoa and Metal on macOS, Win32 and Direct3D on Windows, the X11 and Wayland wire protocols on Linux. No `libX11`, GTK, SDL, FreeType, HarfBuzz or zlib is linked. The single-file build compiles an app into one executable that runs on Linux, macOS and Windows, on x86_64 and ARM64.
+**One executable. Native windows on Linux, macOS and Windows.**
+
+scalaui is a desktop UI toolkit for Scala Native. Build your app once and you get a single file that runs on Windows, macOS and Linux, on x86_64 and ARM64. On each OS it opens a native window: Win32 with Direct3D on Windows, Cocoa with Metal on macOS, X11 or Wayland on Linux. It uses that OS's menu bar, file dialogs, clipboard, tray and screen reader. The app is machine code compiled ahead of time: no virtual machine, no browser engine, no installer per platform. We know of no other UI toolkit that does this ([comparison](faq.md#does-any-other-ui-toolkit-run-from-one-file-on-every-os)).
+
+```sh
+scalino package App.scala -o app.com --native-target-triple cosmo   # one file
+./app.com                                                           # the same file on Linux, macOS and Windows
+```
+
+The widgets themselves are drawn by scalaui, in the style of egui. The toolkit is modeled on the Rust stack of egui, eframe, wgpu, winit, rfd, arboard, vello, parley and krilla, and talks to each OS directly: no `libX11`, GTK, SDL, FreeType, HarfBuzz or zlib is linked. Ordinary per-OS native builds with sbt work too.
 
 ![A dashboard built with scalaui's stock widgets and default dark style: sidebar, toolbar, key figures, chart and table](assets/gallery.png)
 

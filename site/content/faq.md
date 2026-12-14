@@ -6,6 +6,18 @@ description: Frequently asked questions, what is not verified, and what is missi
 ---
 # FAQ and limitations
 
+## Does any other UI toolkit run from one file on every OS?
+
+None that we know of, as of December 2026. A scalaui app built with scalino's Cosmopolitan target is one executable that opens native windows on Windows, macOS (Apple silicon and Intel) and Linux (X11 and Wayland); CI runs the same file on all of them. The closest projects:
+
+- [CosmoQt](https://gitlab.com/pumphaus/cosmoqt) builds Qt apps as one Cosmopolitan binary for Windows and Linux/X11 (x86_64, software rendering). On macOS it shows the app through a VNC viewer instead of a native window.
+- [cosmo-sokol](https://github.com/ludoplex/cosmo-sokol) runs a sokol and Dear ImGui demo on Windows and Linux; its macOS backend is a stub.
+- [cosmogfx](https://github.com/jacereda/cosmogfx) draws graphics on Windows and X11.
+
+Toolkits such as Qt, Flutter, Electron, Avalonia and Compose Multiplatform need a separate build, and usually a separate package, for each OS. Electron and Compose also carry a browser engine or a JVM. If you know of another single-file native UI toolkit, [open an issue](https://github.com/lolgab/scalaui/issues).
+
+What "native" covers: the app is machine code, and its windows, menus, dialogs, clipboard, tray and accessibility are the OS's own. The widgets inside the window are drawn by scalaui, as in egui or Dear ImGui.
+
 ## What is unverified?
 
 CI checks native and single-file builds on GitHub-hosted Windows, Linux and macOS runners; [Platform support](platforms.md#how-well-is-each-platform-verified) lists each check. What CI cannot cover:
