@@ -81,7 +81,7 @@ private[window] final class WaylandTitleBar(c: WlConn, compositor: Int, subcompo
 
   private def present(px: Array[Int], w: Int, h: Int): Unit =
     val size = w * h * 4
-    val fd = if scala.scalanative.meta.LinktimeInfo.isLinux || Os.isCosmo then Zone(WlLibc.memfd_create(toCString("scalaui-bar"), 1.toUInt)) else -1
+    val fd = wlShmFile("scalaui-bar")
     if fd < 0 then return
     WlLibc.ftruncate(fd, size.toLong)
     val mem = WlLibc.mmap(null, size.toCSize, 3, 1, fd, 0L)

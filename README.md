@@ -74,7 +74,7 @@ The closure runs once per frame; state lives in `Var`s you own. See
 
 ## Single-file build
 
-scalino 0.0.40 or newer with `--native-target-triple cosmo` builds a Cosmopolitan libc executable: one file that runs on
+scalino 0.0.41 or newer with `--native-target-triple cosmo` builds a Cosmopolitan libc executable: one file that runs on
 Linux, macOS and Windows, x86_64 and ARM64. `tools/cosmo-build.sh <out>` builds the examples this way
 ([details](https://lolgab.github.io/scalaui/building.html#single-file-build-cosmopolitan-libc)). On Apple silicon
 the app runs Cocoa and Metal in process; on Intel Macs a native helper process (`MacHelperWindow`, `tools/mac_helper`)

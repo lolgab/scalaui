@@ -20,6 +20,17 @@ import java.nio.charset.StandardCharsets.UTF_8
   @blocking def close(fd: CInt): CInt = extern
   @blocking def poll(fds: Ptr[Byte], n: CSize, timeoutMs: CInt): CInt = extern
 
+/** scalaui_cosmo.c: Cosmopolitan 5 has no memfd_create. Only referenced under [[Os.isCosmo]]. */
+@extern private[window] object WlCosmo:
+  @blocking def scalaui_cosmo_memfd(): CInt = extern
+
+/** A new anonymous file for shared-memory buffers (close-on-exec), or -1. Linux and Cosmopolitan builds only: the
+  * conditions are link-time ones, so other binaries reference neither function. */
+private[window] def wlShmFile(name: String): CInt =
+  if scala.scalanative.meta.LinktimeInfo.isLinux then Zone(WlLibc.memfd_create(toCString(name), 1.toUInt)) // MFD_CLOEXEC
+  else if Os.isCosmo then WlCosmo.scalaui_cosmo_memfd()
+  else -1
+
 /** Little-endian Wayland argument encoder. */
 private[window] final class WlArgs:
   val buf = ArrayBuffer.empty[Byte]

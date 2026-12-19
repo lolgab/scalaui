@@ -14,7 +14,12 @@ private[scalaui] object DynLib:
   /** Opens `name` (a file name, resolved by the OS loader); null when it cannot be loaded. */
   def open(name: String): Ptr[Byte] = Zone {
     if LinktimeInfo.isWindows then Kernel.LoadLibraryA(toCString(name))
-    else if Os.isCosmo then CosmoDl.cosmo_dlopen(toCString(name), 2) // RTLD_NOW
+    else if Os.isCosmo then
+      // Cosmopolitan 5 resolves a relative path against the current directory, so a bare DLL name would miss the
+      // system directories: the Windows loader gets it as it is. cosmo_dlopen's handle on Windows is LoadLibrary's,
+      // so cosmo_dlsym takes this one too.
+      if Os.cosmoWindows && name.indexOf('/') < 0 && name.indexOf('\\') < 0 then Kernel.LoadLibraryA(toCString(name))
+      else CosmoDl.cosmo_dlopen(toCString(name), 2) // RTLD_NOW
     else Dl.dlopen(toCString(name), 2) // RTLD_NOW
   }
 

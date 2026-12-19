@@ -467,9 +467,8 @@ final class WaylandWindow private (c: WlConn, requestedW: Int, requestedH: Int, 
   private def allocateBuffers(w: Int, h: Int): Unit =
     releaseBuffers()
     val stride = w * 4; val size = stride * h
-    // link-time condition: memfd_create is Linux-only, so the reference must vanish from macOS/Windows binaries
-    val fd = if scala.scalanative.meta.LinktimeInfo.isLinux || Os.isCosmo then Zone(WlLibc.memfd_create(toCString("scalaui"), 1.toUInt)) else -1 // MFD_CLOEXEC
-    if fd < 0 then throw new RuntimeException("memfd_create failed")
+    val fd = wlShmFile("scalaui")
+    if fd < 0 then throw new RuntimeException("could not create a shared-memory file")
     WlLibc.ftruncate(fd, (2L * size))
     val mem = WlLibc.mmap(null, (2L * size).toCSize, 3, 1, fd, 0L) // PROT_READ|WRITE, MAP_SHARED
     if mem.toLong == -1L then throw new RuntimeException("mmap failed")

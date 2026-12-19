@@ -52,6 +52,15 @@ __imp_scalaui_\name:
 .macro scalaui_dll name:req
 	.dll	\name
 .endm
+// a function libcosmo.a wraps under another name
+.macro scalaui_alias name:req target:req
+	.text
+	.globl	\name
+	.type	\name,@function
+\name:
+	jmp	\target
+	.size	\name,.-\name
+.endm
 #else
 .macro scalaui_import dll:req name:req
 	.text
@@ -64,6 +73,9 @@ __imp_scalaui_\name:
 	.size	\name,.-\name
 .endm
 .macro scalaui_dll name:req
+.endm
+.macro scalaui_alias name:req target:req
+	scalaui_import	-,\name
 .endm
 #endif
 
@@ -107,8 +119,8 @@ __imp_scalaui_\name:
 	scalaui_import	shell32,Shell_NotifyIconW
 	scalaui_import	shell32,SHGetPathFromIDListW
 
-	scalaui_dll	advapi32
-	scalaui_import	advapi32,RegGetValueW
+	// Cosmopolitan 5 imports RegGetValueW itself and wraps it as RegGetValue
+	scalaui_alias	RegGetValueW,RegGetValue
 
 	scalaui_dll	imm32
 	scalaui_import	imm32,ImmGetCompositionStringW

@@ -88,7 +88,7 @@ sbt app/nativeLink       # build only; the binary is target/out/native0.5/scala-
 
 ### One file for every OS
 
-With [scalino](https://github.com/lolgab/scalino) 0.0.40 or later, the same source builds into one executable for Linux, macOS and Windows, on x86_64 and ARM64:
+With [scalino](https://github.com/lolgab/scalino) 0.0.41 or later, the same source builds into one executable for Linux, macOS and Windows, on x86_64 and ARM64:
 
 ```sh
 scalino package App.scala -o app.com --native-target-triple cosmo

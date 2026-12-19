@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the examples (main class `demo`) as one Cosmopolitan libc executable: a single file that runs on Linux, macOS
-# and Windows, x86_64 and ARM64 (Intel Macs through a helper process). Needs scalino (https://github.com/lolgab/scalino) >= 0.0.40,
+# and Windows, x86_64 and ARM64 (Intel Macs through a helper process). Needs scalino (https://github.com/lolgab/scalino) >= 0.0.41,
 # which builds from these sources directly, not through sbt.
 #
 #   tools/cosmo-build.sh <out> [scalino options...]     e.g. tools/cosmo-build.sh scalaui-demo.com --native-mode release-fast

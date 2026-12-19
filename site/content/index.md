@@ -55,6 +55,6 @@ The [modules overview](modules/index.md) lists all 21 modules and the [architect
 
 ## Requirements
 
-Scala 3.9 and Scala Native 0.5, built with sbt 2 or scala-cli; the single-file build needs [scalino](https://github.com/lolgab/scalino) 0.0.40 or newer ([single-file build](building.md#single-file-build-cosmopolitan-libc)).
+Scala 3.9 and Scala Native 0.5, built with sbt 2 or scala-cli; the single-file build needs [scalino](https://github.com/lolgab/scalino) 0.0.41 or newer ([single-file build](building.md#single-file-build-cosmopolitan-libc)).
 
 </div>
