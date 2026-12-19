@@ -10,7 +10,25 @@
 // - The UI Automation provider is scalaui_uia.c in the x86_64 half; the aarch64 half, which never runs on Windows, gets
 //   no-op entry points here.
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+// ---- shared memory for Wayland buffers ----
+// Cosmopolitan 5 has no memfd_create. A file created and unlinked at once in $XDG_RUNTIME_DIR, the tmpfs that holds
+// the Wayland socket, does the same job, as Wayland clients did before memfd_create existed.
+int scalaui_cosmo_memfd(void) {
+    const char *dir = getenv("XDG_RUNTIME_DIR");
+    if (!dir || !*dir) dir = "/tmp";
+    char path[4096];
+    int n = snprintf(path, sizeof path, "%s/scalaui-shm-XXXXXX", dir);
+    if (n < 0 || n >= (int)sizeof path) return -1;
+    int fd = mkostemp(path, O_CLOEXEC);
+    if (fd >= 0) unlink(path);
+    return fd;
+}
 
 // ---- Objective-C runtime stubs ----
 #define SCALAUI_OBJC_FUNCTIONS(X) \

@@ -66,7 +66,7 @@ The cross sysroot has no zlib, so `java.util.zip` does not link; the toolkit use
 
 ## Single-file build (Cosmopolitan libc)
 
-[scalino](https://github.com/lolgab/scalino) 0.0.40 or later links Scala Native programs against [Cosmopolitan libc](https://github.com/jart/cosmopolitan) with `--native-target-triple cosmo`. The result is one file, an [Actually Portable Executable](https://justine.lol/ape.html), that runs on Linux, macOS and Windows, on x86_64 and ARM64.
+[scalino](https://github.com/lolgab/scalino) 0.0.41 or later links Scala Native programs against [Cosmopolitan libc](https://github.com/jart/cosmopolitan) with `--native-target-triple cosmo`. The result is one file, an [Actually Portable Executable](https://justine.lol/ape.html), that runs on Linux, macOS and Windows, on x86_64 and ARM64.
 
 ```bash
 tools/cosmo-build.sh scalaui-demo.com --native-mode release-fast   # the examples, from this checkout
@@ -122,7 +122,7 @@ With `SCALAUI_CRASH_TRACE=1`, a single-file build prints the faulting address, p
 `.github/workflows/ci.yml` has three jobs:
 
 - `test` runs on macOS (Apple silicon), Ubuntu x86_64, Ubuntu ARM64 and Windows. It installs JDK 21, sbt and the system packages (Linux: clang, Xvfb, lavapipe, D-Bus, AT-SPI; Windows: the current LLVM), then runs `tools/ci-test.sh`. Tests that apply to another OS skip themselves. On Linux the run is wrapped in `xvfb-run` and a private D-Bus session with `SCALAUI_X11_TESTS=1`, and `SCALAUI_REQUIRE_VULKAN=1` turns a missing lavapipe into a failure. On Windows `SCALAUI_REQUIRE_D3D12=1` does the same for Direct3D 12. The job then links `examples` in release mode (`SCALAUI_RELEASE=1`), runs the Windows checks (GPU backends on screen, UI Automation, theme, file drop, tray, the native menu probe) and the macOS Accessibility API check against that binary, and uploads it. On failure it prints and uploads `target/test-failures.log`.
-- `cosmo-build` builds one single-file executable with scalino 0.0.40, and `cosmo-run` runs it on Ubuntu x86_64 and ARM64, macOS on Apple silicon and Intel, and Windows: the smoke test (`demo smoke`: a window, frames, a clipboard round trip) and the per-OS checks.
+- `cosmo-build` builds one single-file executable with scalino 0.0.41, and `cosmo-run` runs it on Ubuntu x86_64 and ARM64, macOS on Apple silicon and Intel, and Windows: the smoke test (`demo smoke`: a window, frames, a clipboard round trip) and the per-OS checks.
 - `site` runs `python3 site/build.py`.
 
 [Platform support](platforms.md#how-well-is-each-platform-verified) lists what each check covers. The Windows runner has no GPU: Direct3D runs on WARP, Microsoft's software rasterizer, and Vulkan has no driver, so it falls back to software.
