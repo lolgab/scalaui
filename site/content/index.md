@@ -4,7 +4,7 @@ nav: Home
 section: Guide
 order: 0
 layout: home
-description: scalaui is a cross-platform desktop UI toolkit for Scala Native that links no third-party C libraries.
+description: scalaui is a desktop UI toolkit for Scala Native. One Cosmopolitan executable opens native windows on Windows, macOS and Linux, with no JVM and no third-party C libraries.
 ---
 <div class="home-body">
 

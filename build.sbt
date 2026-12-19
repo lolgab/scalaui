@@ -5,7 +5,7 @@ ThisBuild / licenses := List("MIT" -> url("https://opensource.org/licenses/MIT")
 ThisBuild / homepage := Some(url("https://github.com/lolgab/scalaui"))
 ThisBuild / scmInfo := Some(ScmInfo(url("https://github.com/lolgab/scalaui"), "scm:git:git@github.com:lolgab/scalaui.git"))
 ThisBuild / developers := List(Developer("lolgab", "Lorenzo Gabriele", "lorenzolespaul@gmail.com", url("https://github.com/lolgab")))
-ThisBuild / description := "Cross-platform immediate-mode UI toolkit for Scala Native"
+ThisBuild / description := "Scala Native UI toolkit: one Cosmopolitan executable opens native windows on Windows, macOS and Linux, with no JVM"
 ThisBuild / versionScheme := Some("early-semver")
 ThisBuild / scalacOptions ++= Seq("-deprecation", "-feature", "-Wunused:all")
 

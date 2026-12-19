@@ -288,7 +288,7 @@ def main():
         wide = pg["meta"].get("layout") == "home"
         page = (template
                 .replace("{{root}}", root).replace("{{title}}", esc(title) + ("" if wide else " · scalaui"))
-                .replace("{{description}}", html.escape(pg["meta"].get("description", "Cross-platform desktop application toolkit for Scala Native"), quote=True))
+                .replace("{{description}}", html.escape(pg["meta"].get("description", "Desktop UI toolkit for Scala Native: one Cosmopolitan executable runs on Windows, macOS and Linux, with no JVM"), quote=True))
                 .replace("{{nav}}", "\n".join(nav)).replace("{{toc}}", toc if not wide else "")
                 .replace("{{content}}", content).replace("{{prevnext}}", "" if wide else '<nav class="prevnext">%s%s</nav>' % (prev_l, next_l))
                 .replace("{{bodyclass}}", "home" if wide else "doc"))
