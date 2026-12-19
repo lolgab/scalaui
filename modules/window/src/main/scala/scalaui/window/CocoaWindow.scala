@@ -346,7 +346,7 @@ object CocoaWindow:
   private[window] def axRole(r: AccessRole): String = r match
     case AccessRole.Label => "AXStaticText"; case AccessRole.Heading => "AXHeading"; case AccessRole.Button => "AXButton"
     case AccessRole.CheckBox => "AXCheckBox"; case AccessRole.RadioButton => "AXRadioButton"; case AccessRole.Switch => "AXSwitch"
-    case AccessRole.Slider => "AXSlider"; case AccessRole.TextInput => "AXTextField"; case AccessRole.ComboBox => "AXPopUpButton"
+    case AccessRole.Slider => "AXSlider"; case AccessRole.TextInput => "AXTextField"; case AccessRole.PasswordInput => "AXSecureTextField"; case AccessRole.ComboBox => "AXPopUpButton"
     case AccessRole.Link => "AXLink"; case AccessRole.ProgressBar => "AXProgressIndicator"; case AccessRole.Tab => "AXRadioButton"
     case AccessRole.ListItem => "AXRow"
 

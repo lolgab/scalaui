@@ -402,13 +402,14 @@ ui.progressIndeterminate(160)    // sweeping bar for unknown duration
 
 A focused slider takes the arrow keys (with Shift for steps ten times larger), Home and End.
 
-### textEdit, textArea and searchBox
+### textEdit, textArea, passwordEdit and searchBox
 
 ```scala
 def textEdit(value: Var[String], width: Double = style.textEditWidth, mono: Boolean = false, hint: String = ""): Response
 def textArea(value: Var[String], width: Double = availableWidth, rows: Int = 4, maxRows: Int = 0, mono: Boolean = false,
              hint: String = "", lineNumbers: Boolean = false, wrap: Boolean = true, acceptTab: Boolean = true,
              tab: String = "    "): Response
+def passwordEdit(value: Var[String], width: Double = style.textEditWidth, hint: String = "", reveal: Boolean = false): Response
 def searchBox(value: Var[String], hint: String = "Search", width: Double = 220): Response
 ```
 
@@ -416,10 +417,13 @@ def searchBox(value: Var[String], hint: String = "Search", width: Double = 220):
 ui.textEdit(name, hint = "type here")
 ui.textArea(notes, width = 420)
 ui.searchBox(query)
+ui.passwordEdit(password, hint = "Password", reveal = showPassword.value)
 ui.textArea(src, mono = true, rows = 6, maxRows = 12, lineNumbers = true)   // a code editor
 ```
 
 `textEdit` is a single-line field, `textArea` a multi-line one. Both have undo and redo, selection by grapheme and word, clipboard, bidi-aware caret movement and IME composition. The editing state of each field lives in the `Context`.
+
+`passwordEdit` is a single-line field that draws a bullet for each character. Copy and Cut do nothing in it, word moves and word deletes go to the start or end of the field, and screen readers get a password field whose value is the bullets. `reveal = true` shows the text, for a "show password" check box.
 
 In a `textArea`:
 

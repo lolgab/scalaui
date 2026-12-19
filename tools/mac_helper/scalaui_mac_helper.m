@@ -349,9 +349,11 @@ static NSString *plain(id s) { return [s isKindOfClass:[NSAttributedString class
         int32_t f = getI(r), kind = getI(r), a = getI(r), b = getI(r);
         ScAccess *e = [[ScAccess alloc] init];
         e.index = i;
-        BOOL isSwitch = [role isEqualToString:@"AXSwitch"];
-        e.accessibilityRole = kind == 2 ? NSAccessibilityTextAreaRole : isSwitch ? NSAccessibilityCheckBoxRole : role;
+        BOOL isSwitch = [role isEqualToString:@"AXSwitch"], isSecure = [role isEqualToString:@"AXSecureTextField"];
+        e.accessibilityRole = kind == 2 ? NSAccessibilityTextAreaRole : isSwitch ? NSAccessibilityCheckBoxRole
+                            : isSecure ? NSAccessibilityTextFieldRole : role;
         if (isSwitch) e.accessibilitySubrole = NSAccessibilitySwitchSubrole;
+        if (isSecure) e.accessibilitySubrole = NSAccessibilitySecureTextFieldSubrole;
         if (label.length) e.accessibilityLabel = label;
         if (f & 4) e.accessibilityValue = @((f & 8) ? 1 : 0);
         else if (value.length) e.accessibilityValue = value;

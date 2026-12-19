@@ -104,6 +104,11 @@ trait Window:
   def focus(): Unit = ()
   /** Bounces the dock icon / flashes the taskbar entry. */
   def requestAttention(): Unit = ()
+  /** Shows a desktop notification: a toast from the notification area on Windows, otherwise what
+    * [[Platform.showNotification]] does. `appName` names the sender where the system shows it (Linux). Returns whether
+    * the notification was handed to the system, not whether anyone saw it. */
+  def showNotification(title: String, body: String, appName: String = ""): Boolean =
+    Platform.showNotification(title, body, appName)
   /** Outer top-left position in screen points. */
   def position: (Int, Int) = (0, 0)
   def setPosition(x: Int, y: Int): Unit = ()

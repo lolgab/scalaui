@@ -112,7 +112,7 @@ static int u16ncmp(const WCHAR *a, const WCHAR *b, int n, int icase) {
 #define UIA_E_ELEMENTNOTAVAILABLE_ ((HRESULT)0x80040201L)
 
 enum { K_SIMPLE, K_FRAGMENT, K_ROOT, K_INVOKE, K_TOGGLE, K_VALUE, K_RANGE, K_TEXT, K_COUNT };
-enum { F_FOCUSED = 1, F_DISABLED = 2, F_INVOKE = 4, F_TOGGLE = 8, F_VALUE = 16, F_RANGE = 32, F_FOCUSABLE = 64, F_CHECKED = 128, F_TEXT = 256, F_EDITABLE = 512, F_MULTILINE = 1024 };
+enum { F_FOCUSED = 1, F_DISABLED = 2, F_INVOKE = 4, F_TOGGLE = 8, F_VALUE = 16, F_RANGE = 32, F_FOCUSABLE = 64, F_CHECKED = 128, F_TEXT = 256, F_EDITABLE = 512, F_MULTILINE = 1024, F_PASSWORD = 2048 };
 
 typedef struct { int ctype, flags; double x, y, w, h, rangeValue, rangeMax; WCHAR *name, *value; int caret, selStart, selEnd; } Node;
 // edits requested by a screen reader: kind 0 replaces the text of `index`, kind 1 sets its selection to a..b
@@ -245,7 +245,8 @@ static HRESULT STDMETHODCALLTYPE propertyValue(Iface *f, int prop, VARIANT *v) {
         case 30011: { WCHAR id[24]; nodeId(id, f->node); variantStr(v, id); break; }                                       // AutomationId
         case 30012: variantStr(v, f->node == 0 ? WS("ScalauiWindow") : WS("ScalauiWidget")); break;                           // ClassName
         case 30016: case 30017: variantBool(v, 1); break;                                                               // IsControlElement/IsContentElement
-        case 30024: variantStr(v, WS("scalaui")); break;                                                                   // FrameworkId
+        case 30024: variantStr(v, WS("scalaui")); break;
+        case 30019: variantBool(v, n && (n->flags & F_PASSWORD)); break;                                                // IsPassword                                                                   // FrameworkId
         // NativeWindowHandle (30020) comes from the host provider: reported here as well, it made UI Automation show the
         // root as a second window nested in the first, whose siblings were the desktop's windows
         default: break;

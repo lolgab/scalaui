@@ -10,6 +10,28 @@ import scala.scalanative.unsafe.*
 
 /** Small OS services that need no window. */
 object Platform:
+  /** Prepares the process for scalaui. Only Windows Cosmopolitan builds need it: there it lets system DLLs handle the
+    * exceptions they raise and catch themselves, and tells Windows the bounds of the stack `main` runs on, without which
+    * those exceptions end the program. Opening a window does it; a program that can do its work without opening one (a
+    * command-line mode, a headless self-test) calls it first thing in `main`, on the thread that runs `main`. Does
+    * nothing on other systems and on later calls. */
+  def init(): Unit = Win32Window.prepareCosmo()
+
+  /** Shows a desktop notification without a window: through the freedesktop notification service (D-Bus) on Linux and
+    * the BSDs, through Notification Center on macOS (`osascript`, so the system shows it as Script Editor's). Windows
+    * shows notifications from a window's notification-area icon: use [[Window.showNotification]] there; this returns
+    * false. Returns whether the notification was handed to the system. Does not wait for it to be shown. */
+  def showNotification(title: String, body: String, appName: String = ""): Boolean =
+    import scala.scalanative.meta.LinktimeInfo
+    if LinktimeInfo.isWindows then false // keeps the D-Bus socket code out of native Windows links
+    else if Os.runsOnWindows then false
+    else if Os.runsOnMac then
+      def as(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+      val script = s"display notification ${as(body)} with title ${as(title)}"
+      Zone { Libc.system(toCString("osascript -e " + posixQuote(script) + " >/dev/null 2>&1 &")) == 0 }
+    else
+      try { DBus.notify(appName, title, body); true }
+      catch case scala.util.control.NonFatal(_) => false
   /** Opens `url` (or a file path) with the default application. Returns whether the launcher started. */
   def openUrl(url: String): Boolean =
     // the argument is single-quoted for POSIX shells and double-quoted for cmd, with embedded quotes neutralised

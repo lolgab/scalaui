@@ -38,6 +38,12 @@ $field = Named $win "Name"
 if (-not $field) { Fail "no element 'Name'" }
 if ($field.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { Fail "'Name' is not an edit" }
 
+$pin = Named $win "PIN"
+if (-not $pin) { Fail "no element 'PIN'" }
+if ($pin.Current.ControlType -ne [System.Windows.Automation.ControlType]::Edit) { Fail "'PIN' is not an edit" }
+if (-not $pin.Current.IsPassword) { Fail "'PIN' is not a password field" }
+Write-Host "uia: PIN is a password edit"
+
 $T = [System.Windows.Automation.Text.TextUnit]
 $End = [System.Windows.Automation.Text.TextPatternRangeEndpoint]::End
 

@@ -170,8 +170,8 @@ private[svg] final class Renderer(val doc: SvgDocument):
 
   private def drawUse(e: XmlElement, c0: Ctx): Unit =
     val a = e.attrs
-    hrefTarget(e).foreach { target =>
-      if c0.stack.contains(target) || isAncestor(target, e) then return
+    // a reference to itself, an ancestor or a `use` being drawn would recurse forever: drawn as nothing
+    hrefTarget(e).filterNot(target => c0.stack.contains(target) || isAncestor(target, e)).foreach { target =>
       val x = len(a, "x", c0, 'x'); val y = len(a, "y", c0, 'y')
       // the `use` element is the context element of its content (context-fill / context-stroke)
       val ubox = objectBBox(e, c0.copy(ctm = Affine.Identity))

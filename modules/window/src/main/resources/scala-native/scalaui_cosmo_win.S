@@ -119,8 +119,9 @@ __imp_scalaui_\name:
 	scalaui_import	shell32,Shell_NotifyIconW
 	scalaui_import	shell32,SHGetPathFromIDListW
 
-	// Cosmopolitan 5 imports RegGetValueW itself and wraps it as RegGetValue
+	// Cosmopolitan 5 imports these itself and wraps them without the W
 	scalaui_alias	RegGetValueW,RegGetValue
+	scalaui_alias	LoadIconW,LoadIcon
 
 	scalaui_dll	imm32
 	scalaui_import	imm32,ImmGetCompositionStringW

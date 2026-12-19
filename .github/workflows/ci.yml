@@ -306,6 +306,7 @@ jobs:
           $code = $LASTEXITCODE
           Write-Host $out
           if ($code -ne 0) { Write-Host ("smoke exit code: 0x{0:x8}" -f $code); exit 1 }
+          if ($out -notmatch 'smoke: notification true' -or $out -notmatch 'smoke: notification without tray true') { Write-Host "smoke: a notification was not shown"; exit 1 }
       # each GPU backend must draw the frame (Direct3D on WARP: the runner has no GPU), checked on screen
       - name: GPU backends (Windows)
         if: runner.os == 'Windows'

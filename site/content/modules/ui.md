@@ -30,6 +30,7 @@ object App:
 - It calls `frame` with a root `Ui`, submits the frame with its damage rectangle (see below), then sends the mouse cursor, the IME rectangle and, when it changed, the accessibility tree to the window.
 - A live-resize callback repaints from inside the OS's modal resize loop, so content follows the window edge.
 - `onUrlOpened` receives URLs the app is opened with (macOS URL schemes and "Open With"); it can fire before the first frame.
+- `ui.showNotification(title, body)` shows a desktop notification after the frame, through `Window.showNotification` (with the app's title as the sender's name on Linux).
 
 Set `SCALAUI_DEBUG=1` to print per-frame timings and the damage rectangle of each frame.
 
@@ -67,7 +68,7 @@ Icons are SVG line icons on a 24x24 grid, tinted at paint time and rasterized pe
 
 ## Text editing
 
-`textEdit` (single line) and `textArea` (multi-line) are built on the immutable `Edit(text, cursor, anchor)` model (`insert`, `deleteSelection`, `backspace`, `delete`, `left`, `right`, `selectAll`, `lineStart`, `lineEnd`, `selectWordAt`, ...). Movement and deletion go by grapheme cluster and word using the [unicode](unicode.md) module, caret movement is bidi-aware, and each field keeps an undo and redo history (`EditState`). IME composition (`input.composition`) is shown inline, and the field reports its caret rectangle through `ctx.imeRect`.
+`textEdit` (single line), `passwordEdit` (single line, shown as bullets) and `textArea` (multi-line) are built on the immutable `Edit(text, cursor, anchor)` model (`insert`, `deleteSelection`, `backspace`, `delete`, `left`, `right`, `selectAll`, `lineStart`, `lineEnd`, `selectWordAt`, ...). Movement and deletion go by grapheme cluster and word using the [unicode](unicode.md) module, caret movement is bidi-aware, and each field keeps an undo and redo history (`EditState`). IME composition (`input.composition`) is shown inline, and the field reports its caret rectangle through `ctx.imeRect`.
 
 ## Accessibility
 

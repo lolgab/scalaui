@@ -113,6 +113,12 @@ The helper is a prebuilt x86_64 binary in the repository, like the SPIR-V shader
 
 Cosmopolitan turns every Windows exception into a signal from a vectored exception handler, which runs before any structured exception handler. It also runs `main` on a stack of its own while the thread's TEB still describes the small stack Windows started it on. Together these end the program on any exception that a system DLL raises and handles itself: d3d12.dll's C++ exceptions, `OutputDebugString`, RPC errors, shell extensions. `scalaui_cosmo_filter_exceptions` replaces Cosmopolitan's handlers with one that forwards only exceptions raised in the executable's own code, and moves the TEB's stack bounds to the stack the UI thread runs on. It finds the TEB with `NtQueryInformationThread`, because Cosmopolitan rewrites `%gs`-relative loads in its image. `SCALAUI_DEBUG=1` logs each exception the filter sees and self-tests it with `OutputDebugString`. This belongs in Cosmopolitan; until it is there, scalaui does it.
 
+Opening the first window installs the filter. A program that can do its work without a window, such as a command-line mode or a headless self-test, calls `scalaui.window.Platform.init()` first thing in `main`.
+
+### An outdated loader on Apple silicon
+
+`sh program.com` on a Mac compiles a small loader, `.ape-1.10`, into `$TMPDIR` (or `$HOME`) the first time and reuses it afterwards. Cosmopolitan 4 (scalino 0.0.40 and earlier) and Cosmopolitan 5 give it the same name, but loading system libraries needs Cosmopolitan 5's. After running a program built with the older one, a newer program cannot open a window: it stops with "cannot load the Objective-C runtime" and names the outdated file. Deleting `.ape-1.10` and `.ape-1.10.c` lets the next start compile the current loader.
+
 ### Crash traces
 
 With `SCALAUI_CRASH_TRACE=1`, a single-file build prints the faulting address, pc and frame-pointer chain on SIGSEGV, SIGBUS, SIGILL, SIGTRAP or SIGFPE. Symbolize scalaui's frames with `llvm-symbolizer --obj=<the linked ELF>` (scalino leaves it under `.scalino-build/<main>/link/<triple>/`), and system frames on macOS with `atos -p <a running process that loaded the same frameworks>`.

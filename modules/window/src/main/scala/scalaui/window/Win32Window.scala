@@ -37,6 +37,7 @@ import scala.collection.mutable.ArrayBuffer
   def ReleaseCapture(): CInt = extern
   def GetKeyState(vk: CInt): CShort = extern
   def LoadCursorW(inst: Ptr[Byte], name: Ptr[Byte]): Ptr[Byte] = extern
+  def LoadIconW(inst: Ptr[Byte], name: Ptr[Byte]): Ptr[Byte] = extern
   def SetProcessDPIAware(): CInt = extern
   def GetDpiForWindow(hwnd: Ptr[Byte]): CUnsignedInt = extern
   def ClientToScreen(hwnd: Ptr[Byte], pt: Ptr[CInt]): CInt = extern
@@ -92,7 +93,7 @@ final class Win32Window private (val hwnd: Ptr[Byte]) extends Window:
 
   def setTitle(title: String): Unit = { windowTitle = title; setTitleNative(title) }
   private def setTitleNative(title: String): Unit = Zone { W.SetWindowTextW(hwnd, Win32Window.wide(title)) }
-  def close(): Unit = if !closed then { closed = true; W.DestroyWindow(hwnd) }
+  def close(): Unit = if !closed then { closed = true; dropNoticeIcon(); removeTray(); W.DestroyWindow(hwnd) }
 
   private[window] var cursorHandle: Ptr[Byte] = W.LoadCursorW(null, 32512L.toPtr[Byte])
   private[window] var minW = 0
@@ -252,6 +253,10 @@ final class Win32Window private (val hwnd: Ptr[Byte]) extends Window:
   private[window] var trayMenu: Ptr[Byte] = null
   private var trayIcon: Ptr[Byte] = null
   private var trayAdded = false
+  private var windowIcon: Ptr[Byte] = null
+  /** The notification-area icon that [[showNotification]] adds when the app has no tray icon (ID 2), until the
+    * notification is gone. */
+  private var noticeIconAdded = false
 
   /** NOTIFYICONDATAW (x64 layout): cbSize@0 hWnd@8 uID@16 uFlags@20 callback@24 hIcon@32 szTip@40. */
   private def notify(op: Int, icon: Ptr[Byte], tooltip: String): Unit = Zone {
@@ -277,6 +282,44 @@ final class Win32Window private (val hwnd: Ptr[Byte]) extends Window:
     trayIcon = icon
   override def removeTray(): Unit =
     if trayAdded then { notify(2, trayIcon, ""); trayAdded = false } // NIM_DELETE
+
+  /** A balloon from the notification area, which Windows 10 and 11 show as a toast: on the tray icon if there is one,
+    * otherwise on an icon of its own (the window icon) that goes away with the notification. */
+  override def showNotification(title: String, body: String, appName: String): Boolean = Zone {
+    val own = !trayAdded
+    val d = alloc[Byte](976); var i = 0; while i < 976 do { d(i) = 0.toByte; i += 1 }
+    d.asInstanceOf[Ptr[CUnsignedInt]](0) = 976.toUInt
+    (d + 8).asInstanceOf[Ptr[Ptr[Byte]]](0) = hwnd
+    (d + 16).asInstanceOf[Ptr[CUnsignedInt]](0) = (if own then 2 else 1).toUInt
+    // NIF_INFO, plus NIF_MESSAGE | NIF_ICON for an icon of its own (whose callback tells when the balloon is gone)
+    (d + 20).asInstanceOf[Ptr[CUnsignedInt]](0) = (if own then 0x13 else 0x10).toUInt
+    (d + 24).asInstanceOf[Ptr[CUnsignedInt]](0) = 0x8001.toUInt // WM_APP + 1
+    if own then
+      val icon = if windowIcon != null then windowIcon else W.LoadIconW(null, 32512L.toPtr[Byte]) // IDI_APPLICATION
+      (d + 32).asInstanceOf[Ptr[Ptr[Byte]]](0) = icon
+    def wide(at: Int, max: Int, s: String): Unit =
+      val p = (d + at).asInstanceOf[Ptr[CShort]]; s.take(max - 1).zipWithIndex.foreach((c, k) => p(k) = c.toShort)
+    wide(304, 256, body)  // szInfo
+    (d + 816).asInstanceOf[Ptr[CUnsignedInt]](0) = 10000.toUInt // uTimeout (ignored since Vista)
+    wide(820, 64, title)  // szInfoTitle
+    (d + 948).asInstanceOf[Ptr[CUnsignedInt]](0) = 1.toUInt // dwInfoFlags: NIIF_INFO
+    val op = if own && !noticeIconAdded then 0 else 1 // NIM_ADD / NIM_MODIFY
+    val ok = W.Shell_NotifyIconW(op.toUInt, d) != 0
+    if own && ok then noticeIconAdded = true
+    ok
+  }
+  /** Removes the icon of [[showNotification]] (its balloon was closed, clicked or timed out). */
+  private[window] def dropNoticeIcon(): Unit =
+    if noticeIconAdded then
+      noticeIconAdded = false
+      Zone {
+        val d = alloc[Byte](976); var i = 0; while i < 976 do { d(i) = 0.toByte; i += 1 }
+        d.asInstanceOf[Ptr[CUnsignedInt]](0) = 976.toUInt
+        (d + 8).asInstanceOf[Ptr[Ptr[Byte]]](0) = hwnd
+        (d + 16).asInstanceOf[Ptr[CUnsignedInt]](0) = 2.toUInt
+        W.Shell_NotifyIconW(2.toUInt, d) // NIM_DELETE
+      }
+      ()
   /** Shows the tray menu at the cursor and queues the chosen item. */
   private[window] def showTrayMenu(): Unit =
     if trayMenu == null then return
@@ -289,6 +332,7 @@ final class Win32Window private (val hwnd: Ptr[Byte]) extends Window:
     require(rgba.length >= pixelWidth * pixelHeight * 4, "pixel buffer too small")
     val icon = makeIcon(rgba, pixelWidth, pixelHeight)
     if icon != null then
+      windowIcon = icon
       W.SendMessageW(hwnd, 0x0080.toUInt, 0.toULong, icon.toLong) // WM_SETICON ICON_SMALL
       W.SendMessageW(hwnd, 0x0080.toUInt, 1.toULong, icon.toLong) // ICON_BIG
       ()
@@ -426,6 +470,11 @@ object Win32Window:
         val m = mods
         win.queue += Event.MenuAction(win.shortcuts(((wpl & 0xff).toInt, m.control, m.shift, m.alt))); 0L // menu shortcuts replace the key event
       case 0x8001 if lp == 0x205L || lp == 0x202L => win.showTrayMenu(); 0L // tray icon right/left click
+      // the balloon of showNotification's own icon was hidden, timed out or clicked (NIN_BALLOONHIDE/TIMEOUT/USERCLICK)
+      case 0x8001 if (wpl & 0xffffffffL) == 2L && (lp == 0x403L || lp == 0x404L || lp == 0x405L) =>
+        win.dropNoticeIcon()
+        if lp == 0x405L then win.focus()
+        0L
       case 0x0111 if lp == 0L => win.queue += Event.MenuAction((wpl & 0xffff).toInt - 1); 0L // WM_COMMAND from a menu item
       case 0x0100 | 0x0104 => // WM_KEYDOWN / WM_SYSKEYDOWN
         val vk = (wpl & 0xff).toInt
@@ -500,6 +549,7 @@ object Win32Window:
 
   /** Cosmopolitan builds: lets system DLLs handle the exceptions they raise themselves (see scalaui_cosmo.c). Called
     * before the first window or dialog. */
+  /** See [[Platform.init]]. */
   private[scalaui] def prepareCosmo(): Unit = if Os.isCosmo then CosmoWin.scalaui_cosmo_filter_exceptions()
 
   def apply(title: String, width: Int, height: Int): Win32Window = Zone {

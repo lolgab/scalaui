@@ -50,6 +50,7 @@ Sizes are in logical points; `scaleFactor` converts to device pixels (`SCALAUI_S
 | `setLiveResizeCallback(f)` | called while the OS runs its modal resize loop, so the app can repaint at the new size |
 | `setMenuBar(menus)`, `hasNativeMenus` | native menu bar (macOS, Windows) |
 | `setTray(rgba, w, h, tooltip, menu)`, `removeTray()` | system tray or menu-bar icon (macOS, Windows) |
+| `showNotification(title, body, appName = ""): Boolean` | a desktop notification: a toast from the notification area on Windows (from the tray icon, or from an icon of its own that goes away with the notification), otherwise `Platform.showNotification` |
 | `setAccessibility(nodes: Seq[AccessNode])` | publish the accessibility tree to the macOS Accessibility API, UI Automation or AT-SPI |
 | `nativeHandle` | the OS view or surface (an `NSView*` on macOS) |
 
@@ -109,7 +110,9 @@ Text-entry nodes carry `text = Some(AccessText(caret, selStart, selEnd, multilin
 
 | Member | Description |
 |---|---|
+| `Platform.init(): Unit` | prepares the process; only Windows single-file builds need it, and opening a window does it. A program that can work without opening a window (a command-line mode, a headless test) calls it first in `main` (see [Exceptions on Windows](../building.md#exceptions-on-windows)) |
 | `Platform.openUrl(url): Boolean` | opens a URL or file with the default application (`open`, `xdg-open`, `start`) |
+| `Platform.showNotification(title, body, appName = ""): Boolean` | a desktop notification without a window: the freedesktop notification service over D-Bus on Linux, Notification Center through `osascript` on macOS (shown as Script Editor's). False on Windows, where notifications come from a window (`Window.showNotification`). Returns whether the system took it |
 | `Platform.printers(): Seq[String]` | CUPS printer names; empty on Windows |
 | `Platform.print(file: Path, printer: Option[String] = None, copies = 1): Boolean` | sends a document to `lp` (macOS, Linux) or the PowerShell print verb (Windows, which ignores `copies`). Returns whether the command was accepted |
 

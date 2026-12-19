@@ -80,6 +80,20 @@ type Id = Ptr[Byte]
 private[scalaui] object Frameworks:
   private var loaded = false
   private val frameworks = List("AppKit", "QuartzCore", "Metal", "CoreGraphics", "CoreFoundation")
+  /** Cosmopolitan 4 and 5 both name the Apple silicon loader that `sh program.com` compiles `.ape-1.10` (in `$TMPDIR`,
+    * else `$HOME`), but loading libraries needs Cosmopolitan 5's: after running a program built with Cosmopolitan 4, the
+    * cached loader is too old. Names that file if it is the old one. */
+  private def staleLoaderHint: String =
+    val dirs = sys.env.get("TMPDIR").toList ++ sys.env.get("HOME").toList
+    val stale = dirs.map(d => java.nio.file.Paths.get(d, ".ape-1.10")).find { p =>
+      val src = p.resolveSibling(".ape-1.10.c")
+      try
+        java.nio.file.Files.exists(p) && java.nio.file.Files.readAllLines(src).stream()
+          .anyMatch(l => l.startsWith("#define SYSLIB_VERSION ") && l.drop(23).takeWhile(_.isDigit).toIntOption.exists(_ < 11))
+      catch case scala.util.control.NonFatal(_) => false
+    }
+    stale.fold("")(p => s". An older program left an outdated loader at $p: delete it and ${p.getFileName}.c next to it, then start this program again")
+
   def load(): Unit =
     if !loaded then
       loaded = true
@@ -87,7 +101,9 @@ private[scalaui] object Frameworks:
         // a Cosmopolitan build: the Objective-C runtime and the frameworks through cosmo_dlopen, and the runtime
         // functions that Scala and the shim call by name resolved into the stubs of scalaui_cosmo.c
         frameworks.foreach(f => DynLib.open(s"/System/Library/Frameworks/$f.framework/$f"))
-        if ViewShim.scalaui_cosmo_objc_init() == 0 then throw new RuntimeException(s"cannot load the Objective-C runtime: ${DynLib.lastError}")
+        if ViewShim.scalaui_cosmo_objc_init() == 0 then
+          val err = DynLib.lastError
+          throw new RuntimeException("cannot load the Objective-C runtime" + (if err.nonEmpty then ": " + err else "") + staleLoaderHint)
       else
         frameworks.foreach { f =>
           Zone { Dl.dlopen(toCString(s"/System/Library/Frameworks/$f.framework/$f"), 1) } // RTLD_LAZY

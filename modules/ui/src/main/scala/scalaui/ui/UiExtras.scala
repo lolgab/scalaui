@@ -6,8 +6,9 @@ import scalaui.text.{Align, RichLayout, Span, TextStyle}
 
 /** Menus, tabs, grids, floating windows, tooltips, drag values and the color picker. */
 extension (ui: Ui)
-  private def ctx = ui.ctx
-  private def style = ui.style
+  // short names for the extension bodies below (a call such as `ui.ctx` from outside selects Ui's own members)
+  @annotation.nowarn("msg=will never be selected") private def ctx = ui.ctx
+  @annotation.nowarn("msg=will never be selected") private def style = ui.style
 
   // --- menus ---
 

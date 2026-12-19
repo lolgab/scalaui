@@ -140,6 +140,26 @@ object DBus:
     val f = Seq((1, "o", path), (6, "s", dest), (2, "s", iface), (3, "s", member)) ++ (if bodySig.nonEmpty then Seq((8, "g", bodySig)) else Nil)
     header(1, 0, serial, f, body, bodySig)
 
+  /** A method call whose sender does not wait for the reply (flag NO_REPLY_EXPECTED). */
+  private[window] def methodCallNoReply(serial: Long, dest: String, path: String, iface: String, member: String, bodySig: String, body: Array[Byte]): Array[Byte] =
+    val f = Seq((1, "o", path), (6, "s", dest), (2, "s", iface), (3, "s", member)) ++ (if bodySig.nonEmpty then Seq((8, "g", bodySig)) else Nil)
+    header(1, 1, serial, f, body, bodySig)
+
+  /** Sends `org.freedesktop.Notifications.Notify` on the session bus and returns at once: the bus delivers it (starting
+    * the notification service if needed) after the connection is closed. Throws when there is no session bus. */
+  private[window] def notify(appName: String, title: String, body: String): Unit =
+    val address = sys.env.get("DBUS_SESSION_BUS_ADDRESS").filter(_.nonEmpty)
+      .orElse(sys.env.get("XDG_RUNTIME_DIR").filter(_.nonEmpty).map(d => s"unix:path=$d/bus"))
+      .getOrElse(throw new RuntimeException("no D-Bus session bus"))
+    val c = Connection.open(address)
+    try
+      val w = new Writer
+      w.str(appName); w.u32(0); w.str(""); w.str(title); w.str(body) // app_name, replaces_id, app_icon, summary, body
+      w.array(4)(()); w.array(8)(()); w.i32(-1)                        // actions, hints, expire_timeout (server default)
+      c.send(methodCallNoReply(c.nextSerial(), "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications", "Notify", "susssasa{sv}i", w.buf.toArray))
+    finally c.close()
+
   def methodReturn(serial: Long, to: String, replySerial: Long, bodySig: String, body: Array[Byte]): Array[Byte] =
     val f = Seq((5, "u", replySerial.toString), (6, "s", to)) ++ (if bodySig.nonEmpty then Seq((8, "g", bodySig)) else Nil)
     header(2, 1, serial, f, body, bodySig)

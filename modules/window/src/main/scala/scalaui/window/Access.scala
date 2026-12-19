@@ -4,6 +4,8 @@ import scalaui.geom.Rect
 
 enum AccessRole:
   case Label, Heading, Button, CheckBox, RadioButton, Switch, Slider, TextInput, ComboBox, Link, ProgressBar, Tab, ListItem
+  /** A text input whose `value` the widget publishes masked (bullets): screen readers announce a password field. */
+  case PasswordInput
 
 /** Text-entry state of an [[AccessNode]] (`value` holds the text). Offsets are UTF-16 indices into `value`; `selStart ==
   * selEnd` means no selection. `caret` is where typing happens (one end of the selection if there is one). `charBounds`,

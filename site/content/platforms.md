@@ -31,6 +31,7 @@ description: What scalaui supports on macOS, Windows and Linux, and what CI veri
 | In-app drag and drop | yes | yes | yes |
 | Menu bar | native | native (`SetMenu`), access keys such as Alt+F; Alt or F10 enters the menu bar | drawn by `App.run` at the top of the window; shortcuts bound |
 | Tray icon | `NSStatusItem` | `Shell_NotifyIconW` | none |
+| Notifications (`showNotification`) | Notification Center through `osascript` | `Shell_NotifyIconW` balloon (a toast) | freedesktop notification service (D-Bus) |
 | File dialogs | `NSOpenPanel` / `NSSavePanel` | `GetOpenFileName` etc. | none: use the in-app `ui.FileDialog` |
 | Message and confirm dialogs | `NSAlert` | `MessageBoxW` | none |
 | Printing (`Platform.print`) | `lp` | PowerShell verbs | `lp` |
@@ -38,7 +39,7 @@ description: What scalaui supports on macOS, Windows and Linux, and what CI veri
 
 ## Accessibility
 
-Widgets register accessibility nodes automatically: labels, headings, buttons, check boxes, radio buttons, sliders, progress bars, combo boxes, text fields, links, switches, tabs, and list and tree items. Keyboard focus is reported to the screen reader, so it follows Tab. A screen reader's press action is replayed as a click at the element's center.
+Widgets register accessibility nodes automatically: labels, headings, buttons, check boxes, radio buttons, sliders, progress bars, combo boxes, text fields, password fields (published as `AXSecureTextField`, an AT-SPI password text and a UI Automation edit with `IsPassword`, with bullets as their value), links, switches, tabs, and list and tree items. Keyboard focus is reported to the screen reader, so it follows Tab. A screen reader's press action is replayed as a click at the element's center.
 
 | Platform | Bridge | Supported |
 |---|---|---|
