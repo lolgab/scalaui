@@ -50,7 +50,7 @@ private[window] final class AtSpi(appName: String, windowTitle: () => String, sc
     var i = 0
     while i < n do
       val a = before(i); val b = next(i)
-      if a.role == AccessRole.TextInput && b.role == AccessRole.TextInput && a.label == b.label then
+      if a.role == b.role && (a.role == AccessRole.TextInput || a.role == AccessRole.PasswordInput) && a.label == b.label then
         val path = nodePath(i)
         if a.value != b.value then
           var p = 0
@@ -135,7 +135,7 @@ private[window] final class AtSpi(appName: String, windowTitle: () => String, sc
       Vector("org.a11y.atspi.Accessible", "org.a11y.atspi.Component") ++
         (if actionable(n.role) then Vector("org.a11y.atspi.Action") else Vector.empty) ++
         (if n.role == AccessRole.Slider || n.role == AccessRole.ProgressBar then Vector("org.a11y.atspi.Value") else Vector.empty) ++
-        (if n.role == AccessRole.TextInput || n.text.isDefined then Vector("org.a11y.atspi.Text") else Vector.empty) ++
+        (if n.role == AccessRole.TextInput || n.role == AccessRole.PasswordInput || n.text.isDefined then Vector("org.a11y.atspi.Text") else Vector.empty) ++
         (if n.text.exists(_.editable) then Vector("org.a11y.atspi.EditableText") else Vector.empty)
 
   private def childCount(o: Obj): Int = o match
@@ -434,11 +434,11 @@ private[window] object AtSpi:
     case AccessRole.Label => 29; case AccessRole.Heading => 83; case AccessRole.Button => 43; case AccessRole.CheckBox => 7
     case AccessRole.RadioButton => 44; case AccessRole.Switch => 62; case AccessRole.Slider => 51; case AccessRole.TextInput => 79
     case AccessRole.ComboBox => 11; case AccessRole.Link => 88; case AccessRole.ProgressBar => 42; case AccessRole.Tab => 37
-    case AccessRole.ListItem => 32
+    case AccessRole.ListItem => 32; case AccessRole.PasswordInput => 40
 
   def roleName(role: Int): String = role match
     case 75 => "application"; case 23 => "frame"; case 29 => "label"; case 83 => "heading"; case 43 => "push button"
-    case 7 => "check box"; case 44 => "radio button"; case 62 => "toggle button"; case 51 => "slider"; case 79 => "entry"
+    case 7 => "check box"; case 44 => "radio button"; case 62 => "toggle button"; case 51 => "slider"; case 79 => "entry"; case 40 => "password text"
     case 11 => "combo box"; case 88 => "link"; case 42 => "progress bar"; case 37 => "page tab"; case 32 => "list item"
     case _ => "unknown"
 

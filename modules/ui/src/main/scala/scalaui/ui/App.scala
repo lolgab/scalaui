@@ -63,6 +63,8 @@ object App:
             val states = menuStates
             if states != installedMenuStates then { installedMenuStates = states; installMenus() }
           ctx.fullscreenRequest.foreach { f => ctx.fullscreenRequest = None; win.setFullscreen(f); dirty = math.max(dirty, 3) }
+          ctx.notificationRequests.foreach((t, b) => win.showNotification(t, b, title))
+          ctx.notificationRequests.clear()
           val hadInput = ctx.input.anyEvent
           if sys.env.contains("SCALAUI_DEBUG") then System.err.println(s"frame dirty=$dirty input=$hadInput repaint=${ctx.repaintRequested}")
           val t0 = System.nanoTime()

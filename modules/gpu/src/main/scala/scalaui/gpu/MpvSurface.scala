@@ -4,6 +4,7 @@ import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
 import scala.scalanative.libc.errno.errno
 import scalaui.window.{DynLib, Native}
+import scala.util.control.NonFatal
 
 /** The few libc calls needed to feed libmpv a live byte stream through a pipe. */
 @extern private object MpvLibc:
@@ -182,12 +183,12 @@ object MpvSurface:
       val glTarget: Option[MpvGl] =
         if scala.scalanative.meta.LinktimeInfo.isMac then
           if MpvGl.supported && gpu.supportsIOSurface then
-            try Some(MpvGl.create()) catch case e: Throwable => { debug(s"GL setup failed: ${e.getMessage}"); None }
+            try Some(MpvGl.create()) catch case NonFatal(e) => { debug(s"GL setup failed: ${e.getMessage}"); None }
           else None
         else None
       try Right(open(width, height, gpu, glTarget.orNull))
       catch
-        case e: Throwable =>
+        case NonFatal(e) =>
           debug(s"GPU path failed (${e.getMessage}), using software rendering")
           glTarget.foreach(_.destroy())
           try Right(open(width, height, gpu, null))
@@ -252,7 +253,7 @@ object MpvSurface:
       }
       new MpvSurfaceImpl(handle, ctx, fds(0), fds(1), width, height, gpu, gl)
     catch
-      case e: Throwable =>
+      case NonFatal(e) =>
         if ctx != null then Mpv.mpv_render_context_free(ctx)
         Mpv.mpv_terminate_destroy(handle)
         if piped then { MpvLibc.close(fds(0)); MpvLibc.close(fds(1)) }

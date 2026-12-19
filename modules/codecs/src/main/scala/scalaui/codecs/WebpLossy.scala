@@ -685,7 +685,7 @@ private[codecs] object WebpLossy:
     def emit(row: Int, x: Int, yv: Int, u: Int, v: Int): Unit =
       val o = (row * w + x) * 4
       out(o) = toR(yv, v).toByte; out(o + 1) = toG(yv, u, v).toByte; out(o + 2) = toB(yv, u).toByte
-      out(o + 3) = alpha.map(a => a(row * w + x)).getOrElse(-1.toByte)
+      out(o + 3) = alpha.map(a => a(row * w + x)).getOrElse((-1).toByte)
     def Y(row: Int, x: Int) = f.y(row * f.yStride + x) & 0xff
     def U(row: Int, x: Int) = f.u(row * f.uvStride + x) & 0xff
     def V(row: Int, x: Int) = f.v(row * f.uvStride + x) & 0xff

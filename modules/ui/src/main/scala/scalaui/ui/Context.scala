@@ -65,6 +65,8 @@ final class Context(val backend: GpuBackend):
   /** The whole window, in logical points. */
   var windowRect = Rect(0, 0, 0, 0)
   var fullscreenRequest: Option[Boolean] = None
+  /** Notifications requested this frame (title, body), shown by `App.run` through the window. */
+  val notificationRequests: scala.collection.mutable.ArrayBuffer[(String, String)] = scala.collection.mutable.ArrayBuffer.empty
   /** Per GPU video surface: the size it renders at, the size the layout now wants, and since when it has wanted it. */
   private[ui] final class VideoResize(var appliedW: Int, var appliedH: Int, var wantW: Int, var wantH: Int, var since: Long)
   private[ui] val videoResize = scala.collection.mutable.HashMap.empty[scalaui.gpu.MpvSurface, VideoResize]

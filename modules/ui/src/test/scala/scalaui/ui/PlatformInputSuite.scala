@@ -31,6 +31,53 @@ class PlatformInputSuite extends scalaui.testkit.LoggedSuite:
     assertEquals(field.text.get.caret, 7)
   }
 
+  /** A focused password field. */
+  private def focusedPassword(v: Var[String]): Harness =
+    val h = new Harness
+    var rect = Rect.Zero
+    h.frame { ui => rect = ui.passwordEdit(v).rect }
+    h.click(rect)(_.passwordEdit(v))
+    h
+
+  test("password fields publish bullets as a password field, and type into the real text") {
+    val v = Var("abc"); val h = focusedPassword(v)
+    h.type_("d")
+    h.frame(_.passwordEdit(v))
+    assertEquals(v.value, "abcd")
+    val field = h.ctx.accessNodes.find(_.role == AccessRole.PasswordInput).get
+    assertEquals(field.value, "\u2022" * 4)
+    assert(!h.ctx.accessNodes.exists(_.value.contains("abc")))
+    h.frame(_.passwordEdit(v, reveal = true))
+    val shown = h.ctx.accessNodes.find(_.role == AccessRole.PasswordInput).get
+    assertEquals(shown.value, "abcd")
+  }
+
+  test("password fields move and delete by whole field, not by word") {
+    val v = Var("one two"); val h = focusedPassword(v)
+    val wordMods = if scala.util.Properties.isMac then Modifiers(alt = true) else Modifiers(control = true)
+    h.key(Key.Backspace, wordMods)
+    h.frame(_.passwordEdit(v))
+    assertEquals(v.value, "")
+  }
+
+  test("password fields apply edits that assistive technologies derive from the bullets") {
+    val v = Var("abc"); val h = focusedPassword(v)
+    h.frame(_.passwordEdit(v))
+    val idx = h.ctx.accessNodes.indexWhere(_.role == AccessRole.PasswordInput)
+    h.ctx.accessEdits(idx) = (Some("\u2022\u2022X\u2022"), Some((3, 3))) // InsertText("X") at 2
+    h.frame(_.passwordEdit(v))
+    assertEquals(v.value, "abXc")
+    h.ctx.accessEdits(idx) = (Some("\u2022\u2022\u2022"), Some((0, 0))) // DeleteText(0, 1)
+    h.frame(_.passwordEdit(v))
+    assertEquals(v.value, "bXc")
+    h.ctx.accessEdits(idx) = (Some("\u2022Y\u2022\u2022"), None) // InsertText("Y") at 1, its caret not here yet
+    h.frame(_.passwordEdit(v))
+    assertEquals(v.value, "bYXc")
+    h.ctx.accessEdits(idx) = (Some("new"), None) // SetTextContents("new")
+    h.frame(_.passwordEdit(v))
+    assertEquals(v.value, "new")
+  }
+
   test("TextInput events insert text") {
     val v = Var("ab"); val (h, _) = focused(v)
     h.ctx.input.handle(Event.TextInput("日本"))

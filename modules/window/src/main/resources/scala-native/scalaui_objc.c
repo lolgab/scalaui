@@ -444,7 +444,8 @@ static id sv_access_children(id self, SEL _cmd) {
 static id sv_access_role(id self, SEL _cmd) { (void)self; (void)_cmd; return sv_nsstring("AXGroup"); }
 
 // flags: bit0 focused, bit1 disabled, bit2 has checked value, bit3 checked. `bounds` holds x, y, w, h per node in view
-// points with a top-left origin. Roles are AX role strings; an AXSwitch role is mapped to a checkbox with the switch subrole.
+// points with a top-left origin. Roles are AX role strings; an AXSwitch role is mapped to a checkbox with the switch subrole,
+// and AXSecureTextField to a text field with the secure subrole (password fields).
 void scalaui_view_set_access(id self, int n, const char **roles, const char **labels, const char **values, const double *bounds, const int *flags) {
     ScaluiViewState *st = sv_state(self);
     CGRect b = ((CGRect (*)(id, SEL))objc_msgSend)(self, sel_registerName("bounds"));
@@ -454,9 +455,11 @@ void scalaui_view_set_access(id self, int n, const char **roles, const char **la
         id e = ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)((id)ec, sel_registerName("alloc")), sel_registerName("init"));
         *(long *)((char *)e + sa_index_offset) = i;
         *(id *)((char *)e + sa_view_offset) = self;
-        int isSwitch = strcmp(roles[i], "AXSwitch") == 0;
-        ((void (*)(id, SEL, id))objc_msgSend)(e, sel_registerName("setAccessibilityRole:"), sv_nsstring(isSwitch ? "AXCheckBox" : roles[i]));
-        if (isSwitch) ((void (*)(id, SEL, id))objc_msgSend)(e, sel_registerName("setAccessibilitySubrole:"), sv_nsstring("AXSwitch"));
+        int isSwitch = strcmp(roles[i], "AXSwitch") == 0, isSecure = strcmp(roles[i], "AXSecureTextField") == 0;
+        ((void (*)(id, SEL, id))objc_msgSend)(e, sel_registerName("setAccessibilityRole:"),
+            sv_nsstring(isSwitch ? "AXCheckBox" : isSecure ? "AXTextField" : roles[i]));
+        if (isSwitch || isSecure)
+            ((void (*)(id, SEL, id))objc_msgSend)(e, sel_registerName("setAccessibilitySubrole:"), sv_nsstring(roles[i]));
         if (labels[i] && labels[i][0]) ((void (*)(id, SEL, id))objc_msgSend)(e, sel_registerName("setAccessibilityLabel:"), sv_nsstring(labels[i]));
         int f = flags[i];
         if (f & 4) {

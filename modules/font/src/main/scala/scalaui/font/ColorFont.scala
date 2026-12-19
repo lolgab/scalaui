@@ -119,14 +119,15 @@ private[font] final class ColorTables(d: Array[Byte], tables: Map[String, (Int, 
   private def clipBox(gid: Int): Option[Rect] = clipListOff.flatMap { cl =>
     val n = u32(d, cl + 1)
     var lo = 0; var hi = n - 1
-    while lo <= hi do
+    var found: Option[Rect] = None
+    while found.isEmpty && lo <= hi do
       val mid = (lo + hi) >>> 1; val r = cl + 5 + mid * 7
       if gid < u16(d, r) then hi = mid - 1
       else if gid > u16(d, r + 2) then lo = mid + 1
       else
         val b = cl + ((u8(d, r + 4) << 16) | (u8(d, r + 5) << 8) | u8(d, r + 6))
-        return Some(Rect(i16(d, b + 1), i16(d, b + 3), i16(d, b + 5), i16(d, b + 7)))
-    None
+        found = Some(Rect(i16(d, b + 1), i16(d, b + 3), i16(d, b + 5), i16(d, b + 7)))
+    found
   }
 
   private final class PaintReader(pal: Vector[Color], color: (Int, Float) => Color, foreground: Color):
@@ -266,7 +267,7 @@ private[font] final class ColorTables(d: Array[Byte], tables: Map[String, (Int, 
             val len = u32(d, p); p += 4
             return Some(BitmapGlyph(java.util.Arrays.copyOfRange(d, p, p + len), "png", ppem, bx, Some(by), None, w, h))
           case 19 =>
-            val m = big.getOrElse(return None)
+            val m = big match { case Some(v) => v; case None => return None }
             val h = u8(d, m); val w = u8(d, m + 1); val bx = d(m + 2).toInt; val by = d(m + 3).toInt
             val len = u32(d, p); p += 4
             return Some(BitmapGlyph(java.util.Arrays.copyOfRange(d, p, p + len), "png", ppem, bx, Some(by), None, w, h))
@@ -292,15 +293,16 @@ private[font] final class ColorTables(d: Array[Byte], tables: Map[String, (Int, 
     val list = o + u32(d, o + 2)
     val n = u16(d, list)
     var i = 0
-    while i < n do
+    var found: Option[SvgGlyphDoc] = None
+    while found.isEmpty && i < n do
       val r = list + 2 + i * 12
       val first = u16(d, r); val last = u16(d, r + 2)
       if gid >= first && gid <= last then
         val bytes = java.util.Arrays.copyOfRange(d, list + u32(d, r + 4), list + u32(d, r + 4) + u32(d, r + 8))
         val raw = if bytes.length > 2 && (bytes(0) & 0xff) == 0x1f && (bytes(1) & 0xff) == 0x8b then gunzip(bytes) else bytes
-        return Some(SvgGlyphDoc(new String(raw, "UTF-8"), first, last))
+        found = Some(SvgGlyphDoc(new String(raw, "UTF-8"), first, last))
       i += 1
-    None
+    found
   }
 
 private[font] object ColorTables:

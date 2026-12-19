@@ -20,7 +20,8 @@ def smoke(frames: Int): Unit =
   win.setAccessibility(Seq(AccessNode(AccessRole.Button, "OK", Rect(20, 60, 120, 90)),
     AccessNode(AccessRole.TextInput, "Name", Rect(20, 100, 220, 130), "hello wide world", text = Some(AccessText(16, 16, 16))),
     AccessNode(AccessRole.CheckBox, "Agree", Rect(20, 140, 140, 165), checked = Some(false)),
-    AccessNode(AccessRole.Slider, "Volume", Rect(20, 175, 220, 195), "0.35")))
+    AccessNode(AccessRole.Slider, "Volume", Rect(20, 175, 220, 195), "0.35"),
+    AccessNode(AccessRole.PasswordInput, "PIN", Rect(240, 100, 440, 130), "\u2022" * 4, text = Some(AccessText(4, 4, 4)))))
   step(s"native menus ${win.hasNativeMenus}")
   // a tray icon with one menu item (Windows, macOS; nothing where there is no tray)
   val trayIcon = Array.tabulate[Byte](16 * 16 * 4)(i => (i % 4 match { case 0 => 70; case 1 => 90; case 2 => 200; case _ => 255 }).toByte)
@@ -42,6 +43,8 @@ def smoke(frames: Int): Unit =
     f += 1
     Thread.sleep(16)
   step(s"frames $f events ${events.size}")
+  // a toast from the tray icon on Windows; Notification Center on macOS; the freedesktop service on Linux (if any)
+  step(s"notification ${win.showNotification("scalaui smoke", "A notification from the smoke test", "scalaui")}")
   events.filterNot(_.isInstanceOf[Event.MouseMoved]).take(40).foreach(e => step(s"  $e"))
   // SCALAUI_SMOKE_CLIPBOARD=0 skips the clipboard (Wayland compositors without a keyboard give no focus to own it)
   val checkClipboard = !sys.env.get("SCALAUI_SMOKE_CLIPBOARD").contains("0")
@@ -61,6 +64,8 @@ def smoke(frames: Int): Unit =
     step(s"dialog confirm ${Dialogs.confirm("Sure?", "a question")}")
   gpu.close()
   win.removeTray()
+  // without a tray icon, Windows shows the notification from an icon of its own
+  step(s"notification without tray ${win.showNotification("scalaui smoke", "Another one, without a tray icon", "scalaui")}")
   win.close()
   step("done")
   if !back.contains(probe) then sys.exit(1)

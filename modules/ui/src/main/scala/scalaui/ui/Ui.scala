@@ -264,6 +264,9 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
   def isFullscreen: Boolean = ctx.fullscreen
   /** Asks the app runner to enter or leave fullscreen after this frame. */
   def setFullscreen(on: Boolean): Unit = ctx.fullscreenRequest = Some(on)
+  /** Shows a desktop notification after this frame (see `scalaui.window.Window.showNotification`): a toast on Windows,
+    * Notification Center on macOS, the freedesktop notification service on Linux. */
+  def showNotification(title: String, body: String): Unit = ctx.notificationRequests += ((title, body))
   /** True during the frame Escape was pressed. */
   def escapePressed: Boolean = ctx.input.keys.exists(_.key == Key.Escape)
 
@@ -571,16 +574,49 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
   /** A single-line text field: click and drag to select, the usual editing keys (word moves with Alt/Ctrl, Home/End,
     * undo/redo, clipboard), an input method's composition shown inline, `hint` shown while empty. */
   def textEdit(value: Var[String], width: Double = style.textEditWidth, mono: Boolean = false, hint: String = ""): Response =
-    textField(value, false, width, 1, mono, hint, 0, false, true, true, "    ")
+    textField(value, false, width, 1, mono, hint, 0, false, true, true, "    ", false)
+
+  /** A single-line password field: shows a bullet for each character, never copies or cuts its text, moves and deletes by
+    * whole field instead of by word, and tells screen readers it is a password field (they read the bullets, not the
+    * text). `reveal = true` shows the text, for a "show password" toggle. Otherwise edits like [[textEdit]]. */
+  def passwordEdit(value: Var[String], width: Double = style.textEditWidth, hint: String = "", reveal: Boolean = false): Response =
+    textField(value, false, width, 1, false, hint, 0, false, true, true, "    ", !reveal, password = true)
 
   /** A multi-line text field (see [[textEdit]] for the editing keys): `rows` tall at first, growing with its content up
     * to `maxRows` (0 = unbounded) and then scrolling; lines wrap unless `wrap = false`. */
   def textArea(value: Var[String], width: Double = availableWidth, rows: Int = 4, maxRows: Int = 0, mono: Boolean = false,
       hint: String = "", lineNumbers: Boolean = false, wrap: Boolean = true, acceptTab: Boolean = true, tab: String = "    "): Response =
-    textField(value, true, width, rows, mono, hint, maxRows, lineNumbers, wrap, acceptTab, tab)
+    textField(value, true, width, rows, mono, hint, maxRows, lineNumbers, wrap, acceptTab, tab, false)
 
+  /** The real text for `edited`, which an assistive technology derived from the masked `text` of a secret field (see
+    * [[passwordEdit]]). AT-SPI's InsertText and DeleteText rebuild the whole text from the bullets and put the caret at
+    * the end of the insertion or the start of the deletion: everything after the caret is the unchanged end of the text,
+    * and the bullets before the change are its unchanged start. Without a caret (SetTextContents, UI Automation's
+    * SetValue) the text was replaced as a whole, unless it still holds bullets: then the caret was queued for the next
+    * frame, and the bullets that match at either end are kept (exact for an insertion; a deletion is taken from the end). */
+  private def unmask(text: String, edited: String, caret: Option[Int]): String =
+    def splice(keepStart: Int, keepEnd: Int): String =
+      text.substring(0, keepStart) + edited.substring(keepStart, edited.length - keepEnd) + text.substring(text.length - keepEnd)
+    caret match
+      case Some(c0) =>
+        val c = c0.max(0).min(edited.length)
+        val keepEnd = (edited.length - c).min(text.length)
+        splice(c.min(text.length - keepEnd), keepEnd)
+      case None if edited.indexOf('\u2022') >= 0 =>
+        var p = 0
+        while p < text.length && p < edited.length && edited.charAt(p) == '\u2022' do p += 1
+        var q = 0
+        while q < text.length - p && q < edited.length - p && edited.charAt(edited.length - 1 - q) == '\u2022' do q += 1
+        splice(p, q)
+      case None => edited
+
+  /** `secret`: the text is drawn and published as bullets and cannot be copied (see [[passwordEdit]]); `password`: the
+    * field is published as a password field, also while revealed. */
   private def textField(value: Var[String], multiline: Boolean, width: Double, rows: Int, mono: Boolean, hint: String,
-      maxRows: Int, lineNumbers: Boolean, wrap: Boolean, acceptTab: Boolean, tab: String): Response =
+      maxRows: Int, lineNumbers: Boolean, wrap: Boolean, acceptTab: Boolean, tab: String, secret: Boolean,
+      password: Boolean = false): Response =
+    // a secret field lays out one bullet per UTF-16 unit, so every index into the layout is also one into the text
+    def masked(t: String): String = if secret then "\u2022" * t.length else t
     val id = nextId()
     val w = width
     val sz = if mono then style.monoSize else style.fontSize
@@ -589,7 +625,7 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
     val gutter = if lineCount > 0 then lineCount.toString.length.max(2) * ctx.layout("0", sz, mono).width + 16 else 0.0
     val inner = w - 2 * padX - gutter
     val doWrap = multiline && wrap
-    val layout = ctx.layout(value.value + (if value.value.endsWith("\n") then " " else ""), sz, mono, if doWrap then inner else Double.PositiveInfinity)
+    val layout = ctx.layout(masked(value.value) + (if value.value.endsWith("\n") then " " else ""), sz, mono, if doWrap then inner else Double.PositiveInfinity)
     val lineH = ctx.layout("Ag", sz, mono).height
     val h =
       if multiline then
@@ -614,7 +650,11 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
     // assistive technologies (AT-SPI EditableText / Text selection) edit the field through the published node index
     val accessIndex = ctx.accessNodes.length
     ctx.accessEdits.remove(accessIndex).foreach { (newText, sel) =>
-      newText.foreach { t => val prev = edit; edit = Edit(t, t.length, t.length); st.record(prev, 1, true); value.value = t; r = r.copy(changed = true) }
+      newText.foreach { t0 =>
+        // a secret field publishes bullets, which an inserting or deleting client sends back around its change
+        val t = if secret then unmask(value.value, t0, sel.map(_._2)) else t0
+        val prev = edit; edit = Edit(t, t.length, t.length); st.record(prev, 1, true); value.value = t; r = r.copy(changed = true)
+      }
       sel.foreach { (a, b) => edit = edit.copy(cursor = b, anchor = a).clamp }
     }
 
@@ -624,7 +664,7 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
       ctx.focusId = id; ctx.focusClaimed = true
       ctx.input.mouse.foreach { m =>
         val i = pointIndex(m)
-        edit = if ctx.input.doubleClicked then edit.selectWordAt(i) else edit.moveTo(i, ctx.input.mods.shift)
+        edit = if ctx.input.doubleClicked then (if secret then edit.selectAll else edit.selectWordAt(i)) else edit.moveTo(i, ctx.input.mods.shift)
       }
     else if r.dragged && focused then ctx.input.mouse.foreach { m =>
       if multiline then
@@ -638,8 +678,10 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
       ctx.input.keys.foreach { k =>
         val shift = k.mods.shift
         val mac = scala.util.Properties.isMac
-        val word = if mac then k.mods.alt else k.mods.control
-        val line = if mac then k.mods.command else false
+        val wordMod = if mac then k.mods.alt else k.mods.control
+        // word boundaries would tell the length of each word of a secret: word moves go to the start or end instead
+        val word = wordMod && !secret
+        val line = (if mac then k.mods.command else false) || (wordMod && secret)
         val prevEdit = edit
         var kind = 0          // 1 typing, 2 deleting; forceStep: paste/cut/enter are always their own undo step
         var forceStep = false
@@ -669,6 +711,8 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
             val (cx, top, lh) = layout.caret(edit.cursor); edit = edit.moveTo(layout.indexAt(cx, top - lh / 2), shift)
           case Key.Down if multiline =>
             val (cx, top, lh) = layout.caret(edit.cursor); edit = edit.moveTo(layout.indexAt(cx, top + lh * 1.5), shift)
+          case Key.Backspace if secret && line => edit = if edit.hasSelection then edit.deleteSelection else edit.lineStart(true).deleteSelection; kind = 2
+          case Key.Delete if secret && line => edit = if edit.hasSelection then edit.deleteSelection else edit.lineEnd(true).deleteSelection; kind = 2
           case Key.Backspace => edit = edit.backspace(word || line); kind = 2
           case Key.Delete => edit = edit.delete(word); kind = 2
           case Key.Enter => if multiline then { edit = edit.newlineIndent; kind = 1; forceStep = true } else ctx.focusId = 0
@@ -676,6 +720,7 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
           case _ if k.mods.shortcut =>
             k.chars.toLowerCase match
               case "a" => edit = edit.selectAll
+              case "c" | "x" if secret => ()
               case "c" => if edit.hasSelection then Clipboard.writeText(edit.selected)
               case "x" => if edit.hasSelection then { Clipboard.writeText(edit.selected); edit = edit.deleteSelection; kind = 2; forceStep = true }
               case "v" => Clipboard.readText().foreach { t => edit = edit.insert(if multiline then t else t.replace("\n", " ").replace("\r", "")); kind = 1; forceStep = true }
@@ -692,9 +737,9 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
 
     // paint
     val comp = if ctx.focusId == id then ctx.input.composition else None
-    val shown = comp match
+    val shown = masked(comp match
       case Some((c, _, _)) => value.value.substring(0, edit.selStart) + c + value.value.substring(edit.selEnd)
-      case None => value.value
+      case None => value.value)
     val showLayout = if shown == layout.text.stripSuffix(" ") || layout.text == shown then layout else ctx.layout(shown, sz, mono, if multiline then inner else Double.PositiveInfinity)
     // while composing, the caret sits inside the marked text
     val caretIndex = comp.fold(edit.cursor) { case (c, a, _) => edit.selStart + a.min(c.length) }
@@ -754,7 +799,8 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
     val charBounds = if isFocused && comp.isEmpty && value.value.length <= 256 then
       Vector.tabulate(value.value.length)(i => layout.selectionRects(i, i + 1).headOption.fold(rect)(_.translate(org.toVec2)))
     else Vector.empty
-    ctx.access(scalaui.window.AccessRole.TextInput, hint, rect, value = value.value, focused = isFocused,
+    ctx.access(if password then scalaui.window.AccessRole.PasswordInput else scalaui.window.AccessRole.TextInput, hint, rect,
+      value = masked(value.value), focused = isFocused,
       text = Some(scalaui.window.AccessText(edit.cursor, edit.selStart, edit.selEnd, multiline, true, charBounds)))
     // right-click menu: Cut / Copy / Paste / Select All, acting on the saved cursor and selection (opening the menu drops focus)
     this.contextMenu(r, minWidth = 150) { m =>
@@ -763,8 +809,8 @@ final class Ui(val ctx: Context, initialRegion: Rect, val vertical: Boolean, pri
         if e.text != cur.text then { st.record(cur, kind, true); value.value = e.text; r = r.copy(changed = true) }
         st.cursor = e.cursor; st.anchor = e.anchor; ctx.focusId = id
       val mod = if scala.util.Properties.isMac then "Cmd+" else "Ctrl+"
-      if m.menuItem("Cut", mod + "X").clicked && cur.hasSelection then { Clipboard.writeText(cur.selected); commit(cur.deleteSelection, 2) }
-      if m.menuItem("Copy", mod + "C").clicked && cur.hasSelection then { Clipboard.writeText(cur.selected); ctx.focusId = id }
+      if !secret && m.menuItem("Cut", mod + "X").clicked && cur.hasSelection then { Clipboard.writeText(cur.selected); commit(cur.deleteSelection, 2) }
+      if !secret && m.menuItem("Copy", mod + "C").clicked && cur.hasSelection then { Clipboard.writeText(cur.selected); ctx.focusId = id }
       if m.menuItem("Paste", mod + "V").clicked then
         Clipboard.readText().foreach { t => commit(cur.insert(if multiline then t else t.replace("\n", " ").replace("\r", "")), 1) }
       m.separator()

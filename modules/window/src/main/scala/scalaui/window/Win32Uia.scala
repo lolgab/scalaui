@@ -19,22 +19,26 @@ import scala.scalanative.unsafe.*
 private[window] object Win32Uia:
   private val Focused = 1; private val Disabled = 2; private val Invokable = 4; private val Togglable = 8; private val HasValue = 16
   private val HasRange = 32; private val Focusable = 64; private val Checked = 128; private val HasText = 256; private val Editable = 512; private val Multiline = 1024
+  private val Password = 2048
 
   private def controlType(r: AccessRole): Int = r match
     case AccessRole.Label | AccessRole.Heading => 50020 // Text
     case AccessRole.Button => 50000; case AccessRole.CheckBox | AccessRole.Switch => 50002; case AccessRole.ComboBox => 50003
-    case AccessRole.TextInput => 50004; case AccessRole.Link => 50005; case AccessRole.ListItem => 50007; case AccessRole.ProgressBar => 50012
+    case AccessRole.TextInput | AccessRole.PasswordInput => 50004; case AccessRole.Link => 50005; case AccessRole.ListItem => 50007; case AccessRole.ProgressBar => 50012
     case AccessRole.RadioButton => 50013; case AccessRole.Slider => 50015; case AccessRole.Tab => 50019
 
   private def flagsOf(n: AccessNode): Int =
     (if n.focused then Focused else 0) | (if n.disabled then Disabled else 0) |
       (if AtSpi.actionable(n.role) then Invokable else 0) |
       (if n.role == AccessRole.CheckBox || n.role == AccessRole.Switch then Togglable else 0) |
-      (if n.role == AccessRole.TextInput || n.role == AccessRole.ComboBox then HasValue else 0) |
+      (if isText(n.role) || n.role == AccessRole.ComboBox then HasValue else 0) |
       (if n.role == AccessRole.Slider || n.role == AccessRole.ProgressBar then HasRange else 0) |
-      (if !n.disabled && (AtSpi.actionable(n.role) || n.role == AccessRole.TextInput || n.role == AccessRole.Slider) then Focusable else 0) |
+      (if !n.disabled && (AtSpi.actionable(n.role) || isText(n.role) || n.role == AccessRole.Slider) then Focusable else 0) |
       (if n.checked.contains(true) then Checked else 0) |
-      (if n.text.isDefined then HasText else 0) | (if n.text.exists(_.editable) then Editable else 0) | (if n.text.exists(_.multiline) then Multiline else 0)
+      (if n.text.isDefined then HasText else 0) | (if n.text.exists(_.editable) then Editable else 0) | (if n.text.exists(_.multiline) then Multiline else 0) |
+      (if n.role == AccessRole.PasswordInput then Password else 0)
+
+  private def isText(r: AccessRole): Boolean = r == AccessRole.TextInput || r == AccessRole.PasswordInput
 
   /** Publishes the tree; bounds are converted to client-area pixels with `scale`. */
   def publish(hwnd: Ptr[Byte], title: String, nodes: Seq[AccessNode], scale: Double): Unit = Zone {

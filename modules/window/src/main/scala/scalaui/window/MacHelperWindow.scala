@@ -8,9 +8,9 @@ import scala.scalanative.posix.sys.mman
 import scala.scalanative.unsafe.*
 import scala.scalanative.unsigned.*
 
-/** What MacHelperWindow needs to run the helper: process creation, pipes, poll. Not `ProcessBuilder` and a reader
-  * thread: with scalino 0.0.40 that works under Rosetta but dies with a bus error on real Intel Macs (CI's
-  * macos-15-intel), while this path, which starts no thread of its own, passes on both. */
+/** What MacHelperWindow needs to run the helper: process creation, pipes, poll, all on the UI thread. (It was written
+  * when a second thread crashed Cosmopolitan builds on Intel Macs with a bus error, scalino 0.0.40's collector bug, fixed
+  * in 0.0.41; it stays because it needs no thread.) */
 @extern private object HelperLibc:
   def posix_spawn(pid: Ptr[CInt], path: CString, actions: Ptr[Ptr[Byte]], attr: Ptr[Byte], argv: Ptr[CString], envp: Ptr[CString]): CInt = extern
   def posix_spawn_file_actions_init(actions: Ptr[Ptr[Byte]]): CInt = extern

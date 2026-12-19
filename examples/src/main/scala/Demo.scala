@@ -3,6 +3,7 @@ import scalaui.geom.Point
 import scalaui.ui.*
 
 @main def demo(args: String*): Unit =
+  scalaui.window.Platform.init() // some modes (screenshot, damageBench) open no window
   if args.headOption.contains("damageBench") then return scalaui.examples.damageBench()
   if args.contains("canvas") then return canvasDemo()
   if args.headOption.contains("showcase") then return App.run("Orbit", 1280, 820)(new Showcase)

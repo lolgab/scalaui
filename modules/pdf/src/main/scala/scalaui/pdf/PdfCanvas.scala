@@ -94,7 +94,6 @@ class PdfCanvas private[pdf] (private[pdf] val doc: PdfDocument, val width: Doub
         val (shadingOf, transform, stops, spread) = g match
           case l: PdfPaint.LinearGradient => (l, l.transform, l.stops, l.spread)
           case r: PdfPaint.RadialGradient => (r, r.transform, r.stops, r.spread)
-          case _ => throw new IllegalStateException
         if stops.isEmpty then return
         val area2 = if transform.isInvertible then transform.inverse.transformRectBbox(area) else area
         val (coords, d0, d1, fnSpread) = Shadings.geometry(shadingOf, area2)
